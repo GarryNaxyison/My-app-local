@@ -1339,6 +1339,18 @@ function SiteFooterEnglish({ showSeoGuides, copy, language }: { showSeoGuides: b
         <a href="/neriva.html#pricing">{copy.pricing}</a>
         <a href="/neriva.html#faq">{copy.faq}</a>
         <a href="/app/">{copy.webApp}</a>
+        {showSeoGuides && (
+          <section aria-label={isRussian ? "NERIVA для Android" : "NERIVA for Android"}>
+            <strong data-no-translate>{isRussian ? "NERIVA для Android" : "NERIVA for Android"}</strong>
+            {import.meta.env.VITE_RUSTORE_PUBLISHED === "true" ? (
+              <a href="https://www.rustore.ru/catalog/app/ru.neriva.app">
+                <img src="/assets/rustore-download.svg" width={111} height={40} alt={isRussian ? "Скачайте из RuStore" : "Download from RuStore"} />
+              </a>
+            ) : (
+              <p data-no-translate>{isRussian ? "После публикации в RuStore здесь появится ссылка на скачивание." : "The download link will appear here once the app is published on RuStore."}</p>
+            )}
+          </section>
+        )}
       </nav>
       <SiteFooterSocial title={isRussian ? "Соцсети" : "Social"} />
       {showSeoGuides ? (

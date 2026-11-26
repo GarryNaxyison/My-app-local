@@ -47,14 +47,14 @@ const documents = {
   privacy: {
     title: "Политика обработки персональных данных",
     badge: "Защита данных",
-    description: "Как NERIVA обрабатывает данные пользователей сайта, веб-приложения и Telegram-бота.",
-    updated: "Обновлено 24 июня 2026",
+    description: "Как NERIVA обрабатывает данные пользователей сайта, веб-приложения, Android-приложения и Telegram-бота.",
+    updated: "Обновлено 26 ноября 2026",
     sections: [
       {
         id: "scope",
         title: "1. Общие положения",
         blocks: [
-          "Политика действует для сервиса NERIVA: сайт neriva.ru, веб-приложение neriva.ru/app и Telegram-бот @NERIVAapp_bot.",
+          "Политика действует для сервиса NERIVA: сайт neriva.ru, веб-приложение neriva.ru/app, мобильное приложение NERIVA для Android и Telegram-бот @NERIVAapp_bot.",
           "Сервис является единой системой для изучения иностранных языков. Используя сервис, пользователь подтверждает, что ознакомился с настоящей Политикой, Пользовательским соглашением и Согласием на обработку персональных данных.",
         ],
       },
@@ -70,6 +70,7 @@ const documents = {
         title: "3. Какие данные обрабатываются",
         blocks: [
           "3.1. Оператор может обрабатывать следующие данные пользователей Сервиса: уникальный идентификатор Telegram (Telegram ID), имя пользователя (username), имя и фамилию, указанные в профиле Telegram, выбранные для изучения языки, текущий уровень обучения, историю ответов, текстовые сообщения, голосовые записи, загружаемые изображения, результаты распознавания текста и перевода, историю занятий, прогресс обучения, платежные статусы внутри Сервиса и обращения в службу поддержки.",
+          "При регистрации и входе в Android-приложении обрабатываются логин, внутренний идентификатор аккаунта, хеш пароля и идентификатор сессии. Эти данные нужны для входа, защиты аккаунта и доступа к сохранённому прогрессу. Данные Telegram связываются с аккаунтом при подключении Telegram.",
           "Также могут обрабатываться технические данные: IP-адрес, cookie, локальное хранилище браузера, данные устройства, браузера, операционной системы, времени доступа, источника перехода, событий безопасности и ошибок.",
           "Оператор не просит передавать паспортные данные, медицинские сведения, биометрию, специальные категории персональных данных и полные платежные реквизиты банковских карт.",
         ],
@@ -107,8 +108,16 @@ const documents = {
         ],
       },
       {
+        id: "retention",
+        title: "8. Сроки хранения и удаление",
+        blocks: [
+          "Данные аккаунта, настройки и учебный прогресс хранятся в течение действия аккаунта. Учебные материалы пользователя хранятся в составе истории, пока они нужны для доступа к занятиям и прогрессу. Данные обращений хранятся до завершения их рассмотрения. Платёжные сведения хранятся в течение сроков, установленных для расчётов и учёта применимым законодательством.",
+          "Чтобы запросить удаление аккаунта или отдельных данных, напишите на support@neriva.ru и укажите логин. Оператор может запросить подтверждение, что аккаунт принадлежит вам. После подтверждения данные удаляются в сроки, предусмотренные законодательством, за исключением сведений, для которых закон требует дальнейшего хранения.",
+        ],
+      },
+      {
         id: "rights",
-        title: "8. Права пользователя и контакты",
+        title: "9. Права пользователя и контакты",
         blocks: [
           "Пользователь может запросить доступ к данным, уточнение, блокирование, удаление, ограничение обработки или отзыв согласия. Обращения принимаются на support@neriva.ru.",
           "После отзыва согласия часть функций сервиса может стать недоступной, если обработка данных необходима для их работы.",
@@ -119,15 +128,15 @@ const documents = {
   terms: {
     title: "Условия использования",
     badge: "Правила сервиса",
-    description: "Правила использования сайта, веб-приложения и Telegram-бота NERIVA.",
-    updated: "Обновлено 24 июня 2026",
+    description: "Правила использования сайта, веб-приложения, Android-приложения и Telegram-бота NERIVA.",
+    updated: "Обновлено 26 ноября 2026",
     sections: [
       {
         id: "acceptance",
         title: "1. Принятие условий",
         blocks: [
           "Используя сайт, открывая Telegram-бота, проходя регистрацию, отправляя сообщения, голосовые записи, изображения, оплачивая тариф или выполняя иные действия в сервисе, пользователь принимает настоящие Условия, Пользовательское соглашение, Политику обработки персональных данных и Согласие на обработку персональных данных.",
-          "Если пользователь не согласен с документами, он должен прекратить использование сайта, веб-приложения и Telegram-бота.",
+          "Если пользователь не согласен с документами, он должен прекратить использование сайта, веб-приложения, Android-приложения и Telegram-бота.",
         ],
       },
       {
@@ -143,6 +152,7 @@ const documents = {
         title: "3. Аккаунт, Telegram и безопасность",
         blocks: [
           "3.1. Доступ к единому профилю и сохранению прогресса осуществляется без использования классической регистрации по Email. Авторизация происходит автоматически при запуске Telegram Mini App внутри мессенджера Telegram либо на веб-сайте с помощью ввода одноразового защищенного кода, полученного пользователем внутри официального Telegram-бота @NERIVAapp_bot. Пользователь отвечает за безопасность своего Telegram-аккаунта самостоятельно.",
+          "В Android-приложении пользователь может зарегистрироваться и войти по логину и паролю. Подключение Telegram выполняется отдельно.",
           "Пользователь передает только собственные данные либо данные, в отношении которых у него есть законное основание и необходимые согласия.",
         ],
       },
@@ -191,8 +201,8 @@ const documents = {
   agreement: {
     title: "Пользовательское соглашение",
     badge: "Публичная оферта",
-    description: "Публичное пользовательское соглашение для сайта, веб-приложения и Telegram-бота NERIVA.",
-    updated: "Обновлено 24 июня 2026",
+    description: "Публичное пользовательское соглашение для сайта, веб-приложения, Android-приложения и Telegram-бота NERIVA.",
+    updated: "Обновлено 26 ноября 2026",
     sections: [
       {
         id: "offer",
@@ -207,8 +217,8 @@ const documents = {
         id: "subject",
         title: "2. Предмет договора",
         blocks: [
-          "Оператор предоставляет пользователю доступ к сайту, веб-приложению и Telegram-боту для изучения иностранных языков, а пользователь использует сервис в соответствии с настоящим соглашением и законодательством Российской Федерации.",
-          "Доступ обеспечивается через web-интерфейс, PWA, Telegram-бот @NERIVAapp_bot и связанные технические функции.",
+          "Оператор предоставляет пользователю доступ к сайту, веб-приложению, Android-приложению и Telegram-боту для изучения иностранных языков, а пользователь использует сервис в соответствии с настоящим соглашением и законодательством Российской Федерации.",
+          "Доступ обеспечивается через web-интерфейс, PWA, Android-приложение, Telegram-бот @NERIVAapp_bot и связанные технические функции.",
         ],
       },
       {
@@ -265,13 +275,13 @@ const documents = {
     title: "Согласие на обработку персональных данных",
     badge: "152-ФЗ",
     description: "Отдельное согласие пользователя на обработку персональных данных в NERIVA.",
-    updated: "Обновлено 24 июня 2026",
+    updated: "Обновлено 26 ноября 2026",
     sections: [
       {
         id: "consent",
         title: "1. Согласие пользователя",
         blocks: [
-          "Пользователь свободно, своей волей и в своем интересе дает оператору согласие на обработку персональных данных при использовании сайта neriva.ru, веб-приложения neriva.ru/app и Telegram-бота @NERIVAapp_bot.",
+          "Пользователь свободно, своей волей и в своем интересе дает оператору согласие на обработку персональных данных при использовании сайта neriva.ru, веб-приложения neriva.ru/app, Android-приложения NERIVA и Telegram-бота @NERIVAapp_bot.",
           "Если данные относятся к несовершеннолетнему, согласие дает его законный представитель: родитель, усыновитель, опекун или попечитель.",
         ],
       },
@@ -279,7 +289,7 @@ const documents = {
         id: "data",
         title: "2. Состав персональных данных",
         blocks: [
-          "Согласие распространяется на: уникальный Telegram ID, username, имя в Telegram, языковые настройки, уровень обучения, текстовые сообщения в чате, голосовые записи (образцы голоса для оценки произношения), загружаемые изображения, историю занятий, учебный прогресс, технические данные (cookie, IP-адрес, параметры устройства и браузера). Сервис не собирает и не обрабатывает Email-адреса, номера телефонов и паспортные данные.",
+          "Согласие распространяется на внутренний идентификатор аккаунта, логин, хеш пароля, идентификатор сессии, уникальный Telegram ID, username, имя в Telegram, языковые настройки, уровень обучения, текстовые сообщения в чате, голосовые записи (образцы голоса для оценки произношения), загружаемые изображения, историю занятий, учебный прогресс, технические данные (cookie, IP-адрес, параметры устройства и браузера). Сервис не собирает и не обрабатывает Email-адреса, номера телефонов и паспортные данные.",
         ],
       },
       {
@@ -301,7 +311,7 @@ const documents = {
         id: "localization",
         title: "5. Telegram, хранение и трансграничная передача",
         blocks: [
-          "5.1. Пользователь соглашается с тем, что первичный сбор данных происходит через интерфейс мессенджера Telegram.",
+          "5.1. Пользователь соглашается с тем, что при использовании Telegram-бота первичный сбор данных происходит через интерфейс мессенджера Telegram.",
           "5.2. Пользователь дает свое явное и безоговорочное согласие на трансграничную передачу своих обезличенных технических данных, текстов учебных запросов, изображений и голосовых записей на территорию иностранных государств (включая страны ЕС и США) для обеспечения работы хостинга Сервиса и обработки данных зарубежными провайдерами моделей искусственного интеллекта (AI) с целью получения учебных ответов.",
         ],
       },
@@ -355,14 +365,14 @@ const englishDocuments = {
   privacy: {
     title: "Personal Data Processing Policy",
     badge: "Data protection",
-    description: "How NERIVA processes data of website, web app, and Telegram bot users.",
-    updated: "Updated 24 June 2026",
+    description: "How NERIVA processes data of website, web app, Android app, and Telegram bot users.",
+    updated: "Updated 26 November 2026",
     sections: [
       {
         id: "scope",
         title: "1. General provisions",
         blocks: [
-          "This Policy applies to NERIVA: neriva.ru, the web app at neriva.ru/app, and the Telegram bot @NERIVAapp_bot.",
+          "This Policy applies to NERIVA: neriva.ru, the web app at neriva.ru/app, the NERIVA Android app, and the Telegram bot @NERIVAapp_bot.",
           "The service is a single system for learning foreign languages. By using it, the user confirms that they have read this Policy, the User Agreement, and the Consent to Personal Data Processing.",
         ],
       },
@@ -378,6 +388,7 @@ const englishDocuments = {
         title: "3. Data processed",
         blocks: [
           "3.1. The operator may process the following Service user data: unique Telegram identifier (Telegram ID), username, first and last name specified in the Telegram profile, selected learning languages, current learning level, answer history, text messages, voice recordings, uploaded images, text recognition and translation results, lesson history, learning progress, payment statuses inside the Service, and support requests.",
+          "Registration and sign-in in the Android app use the account username, internal account ID, password hash, and session ID to authenticate the user, protect their account, and provide access to saved progress. Telegram data is associated with the account when the user connects Telegram.",
           "Technical data may also be processed: IP address, cookies, browser local storage, device data, browser, operating system, access time, referrer, security events, and error data.",
           "The operator does not request passport data, medical data, biometric data, special categories of personal data, or full bank card details.",
         ],
@@ -415,8 +426,16 @@ const englishDocuments = {
         ],
       },
       {
+        id: "retention",
+        title: "8. Retention and deletion",
+        blocks: [
+          "Account data, preferences, and learning progress are retained while the account is active. Learning content is retained in the lesson history while needed for access to lessons and progress. Support requests are retained until resolved. Payment records are retained for the settlement and accounting periods required by applicable law.",
+          "To request deletion of an account or specific data, email support@neriva.ru and provide your username. The operator may ask you to verify that you own the account. After verification, the data is deleted within the time required by law, except for records subject to a legal retention requirement.",
+        ],
+      },
+      {
         id: "rights",
-        title: "8. User rights and contacts",
+        title: "9. User rights and contacts",
         blocks: [
           "The user may request access to data, correction, blocking, deletion, restriction of processing, or withdrawal of consent. Requests are accepted at support@neriva.ru.",
           "After consent is withdrawn, some service functions may become unavailable if data processing is necessary for their operation.",
@@ -427,15 +446,15 @@ const englishDocuments = {
   terms: {
     title: "Terms of Use",
     badge: "Service rules",
-    description: "Rules for using the NERIVA website, web app, and Telegram bot.",
-    updated: "Updated 24 June 2026",
+    description: "Rules for using the NERIVA website, web app, Android app, and Telegram bot.",
+    updated: "Updated 26 November 2026",
     sections: [
       {
         id: "acceptance",
         title: "1. Acceptance of terms",
         blocks: [
           "By using the website, opening the Telegram bot, registering, sending messages, voice recordings or images, paying for a plan, or otherwise using the service, the user accepts these Terms, the User Agreement, the Personal Data Processing Policy, and the Consent to Personal Data Processing.",
-          "If the user does not agree with the documents, they must stop using the website, web app, and Telegram bot.",
+          "If the user does not agree with the documents, they must stop using the website, web app, Android app, and Telegram bot.",
         ],
       },
       {
@@ -451,6 +470,7 @@ const englishDocuments = {
         title: "3. Account, Telegram, and security",
         blocks: [
           "3.1. Access to the shared profile and saved progress is provided without classic email registration. Authorization occurs automatically when the Telegram Mini App is opened inside Telegram or on the website by entering a one-time protected code received inside the official Telegram bot @NERIVAapp_bot. The user is independently responsible for the security of their Telegram account.",
+          "Users can register and sign in to the Android app with a username and password. Connecting Telegram is a separate step.",
           "The user provides only their own data or data for which they have a lawful basis and the necessary consents.",
         ],
       },
@@ -499,8 +519,8 @@ const englishDocuments = {
   agreement: {
     title: "User Agreement",
     badge: "Public offer",
-    description: "Public user agreement for the NERIVA website, web app, and Telegram bot.",
-    updated: "Updated 24 June 2026",
+    description: "Public user agreement for the NERIVA website, web app, Android app, and Telegram bot.",
+    updated: "Updated 26 November 2026",
     sections: [
       {
         id: "offer",
@@ -515,8 +535,8 @@ const englishDocuments = {
         id: "subject",
         title: "2. Subject of the agreement",
         blocks: [
-          "The operator provides access to the website, web app, and Telegram bot for foreign language learning, and the user uses the service according to this agreement and Russian Federation law.",
-          "Access is provided through the web interface, PWA, Telegram bot @NERIVAapp_bot, and related technical functions.",
+          "The operator provides access to the website, web app, Android app, and Telegram bot for foreign language learning, and the user uses the service according to this agreement and Russian Federation law.",
+          "Access is provided through the web interface, PWA, the Android app, Telegram bot @NERIVAapp_bot, and related technical functions.",
         ],
       },
       {
@@ -573,13 +593,13 @@ const englishDocuments = {
     title: "Consent to Personal Data Processing",
     badge: "152-FZ",
     description: "Separate user consent to personal data processing in NERIVA.",
-    updated: "Updated 24 June 2026",
+    updated: "Updated 26 November 2026",
     sections: [
       {
         id: "consent",
         title: "1. User consent",
         blocks: [
-          "The user freely, by their own will and in their own interest, gives the operator consent to process personal data while using neriva.ru, the web app at neriva.ru/app, and the Telegram bot @NERIVAapp_bot.",
+          "The user freely, by their own will and in their own interest, gives the operator consent to process personal data while using neriva.ru, the web app at neriva.ru/app, the NERIVA Android app, and the Telegram bot @NERIVAapp_bot.",
           "If data relates to a minor, consent is given by the legal representative: parent, adoptive parent, guardian, or custodian.",
         ],
       },
@@ -587,7 +607,7 @@ const englishDocuments = {
         id: "data",
         title: "2. Personal data scope",
         blocks: [
-          "Consent covers: unique Telegram ID, username, Telegram name, language settings, learning level, text chat messages, voice recordings (voice samples for pronunciation assessment), uploaded images, lesson history, learning progress, and technical data (cookies, IP address, device and browser parameters). The Service does not collect or process email addresses, phone numbers, or passport data.",
+          "Consent covers the internal account ID, username, password hash, session ID, unique Telegram ID, username, Telegram name, language settings, learning level, text chat messages, voice recordings (voice samples for pronunciation assessment), uploaded images, lesson history, learning progress, and technical data (cookies, IP address, device and browser parameters). The Service does not collect or process email addresses, phone numbers, or passport data.",
         ],
       },
       {
@@ -609,7 +629,7 @@ const englishDocuments = {
         id: "localization",
         title: "5. Telegram, storage, and cross-border transfer",
         blocks: [
-          "5.1. The user agrees that initial data collection takes place through the Telegram messenger interface.",
+          "5.1. The user agrees that initial data collection for the Telegram bot takes place through the Telegram messenger interface.",
           "5.2. The user gives explicit and unconditional consent to the cross-border transfer of anonymized technical data, learning request texts, images, and voice recordings to foreign countries (including EU countries and the United States) to operate Service hosting and process data by foreign artificial intelligence (AI) model providers for the purpose of receiving learning responses.",
         ],
       },

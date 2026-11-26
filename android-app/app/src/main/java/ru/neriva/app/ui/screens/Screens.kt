@@ -1436,6 +1436,13 @@ fun SettingsScreen(navController: androidx.navigation.NavHostController, onTheme
             SocialLinkButton("Instagram", "https://www.instagram.com/neriva.ru", Icons.Default.CameraAlt, context)
             SocialLinkButton("TikTok", "https://tiktok.com/@nerivaru", Icons.Default.MusicNote, context)
 
+            SocialLinkButton(
+                stringResource(R.string.auth_privacy_policy),
+                "https://neriva.ru/privacy.html?lang=ru",
+                Icons.Default.Info,
+                context,
+            )
+
             Spacer(Modifier.weight(1f))
             Button(
                 onClick = { scope.launch { app.authRepo.logout(); vm.logout() } },
