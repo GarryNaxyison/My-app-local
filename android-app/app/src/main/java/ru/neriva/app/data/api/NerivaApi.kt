@@ -20,6 +20,9 @@ interface NerivaApi {
     @POST("api/auth/logout")
     suspend fun logout(): OkResponse
 
+    @POST("api/auth/delete-account")
+    suspend fun deleteAccount(@Body body: DeleteAccountRequest): OkResponse
+
     @POST("api/auth/telegram/start")
     suspend fun telegramStart(): TelegramStartResponse
 
@@ -224,6 +227,11 @@ interface NerivaApi {
 }
 
 // ---- Request / Response DTOs ----
+
+@kotlinx.serialization.Serializable
+data class DeleteAccountRequest(
+    @kotlinx.serialization.SerialName("current_password") val currentPassword: String,
+)
 
 @kotlinx.serialization.Serializable
 data class RegisterRequest(

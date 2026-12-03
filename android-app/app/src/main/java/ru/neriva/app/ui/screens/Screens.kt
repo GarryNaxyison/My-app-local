@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
@@ -1226,6 +1227,22 @@ fun SettingsScreen(navController: androidx.navigation.NavHostController, onTheme
 
     var interfaceLangExpanded by remember { mutableStateOf(false) }
     var learningLangExpanded by remember { mutableStateOf(false) }
+    var showDeleteAccount by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.accountDeleted) {
+        if (state.accountDeleted) {
+            if (state.accountCleanupFailed) {
+                android.widget.Toast.makeText(context, R.string.delete_account_cleanup_failed, android.widget.Toast.LENGTH_LONG).show()
+            }
+            navController.navigate(ru.neriva.app.ui.nav.Screen.Auth.route) {
+                popUpTo(navController.graph.id) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+    if (showDeleteAccount) {
+        DeleteAccountDialog(state, onDismiss = { showDeleteAccount = false }, onDelete = vm::deleteAccount)
+    }
 
     val interfaceLang = ru.neriva.app.LanguageManager.getInterfaceLanguage(context)
     val learningLang = ru.neriva.app.LanguageManager.getLearningLanguage(context)
@@ -1442,6 +1459,13 @@ fun SettingsScreen(navController: androidx.navigation.NavHostController, onTheme
                 Icons.Default.Info,
                 context,
             )
+            if (user != null) {
+                OutlinedButton(
+                    onClick = { showDeleteAccount = true },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.delete_account_title)) }
+            }
 
             Spacer(Modifier.weight(1f))
             Button(
@@ -1451,6 +1475,48 @@ fun SettingsScreen(navController: androidx.navigation.NavHostController, onTheme
             ) { Text(stringResource(R.string.logout)) }
         }
     }
+}
+
+@Composable
+private fun DeleteAccountDialog(
+    state: ru.neriva.app.ui.SessionUiState,
+    onDismiss: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { if (!state.isDeletingAccount) onDismiss() },
+        title = { Text(stringResource(R.string.delete_account_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.delete_account_body))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.current_password)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !state.isDeletingAccount,
+                )
+                state.deleteAccountError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = password.isNotEmpty() && !state.isDeletingAccount,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = {
+                    onDelete(password)
+                    password = ""
+                },
+            ) {
+                Text(stringResource(if (state.isDeletingAccount) R.string.delete_account_pending else R.string.delete_account_title))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !state.isDeletingAccount) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 // ---- Referral ----

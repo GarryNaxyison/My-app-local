@@ -5,6 +5,7 @@ test("Russian privacy policy covers Android data and retention", async ({ page }
   await expect(page.locator("main")).toContainText("мобильное приложение NERIVA для Android");
   await expect(page.locator("main")).toContainText("хеш пароля");
   await expect(page.getByRole("heading", { name: /Сроки хранения и удаление/ })).toBeVisible();
+  await expect(page.locator("main")).toContainText("Настройки → Удалить аккаунт");
 });
 
 test("landing shows a RuStore release status before the app is published", async ({ page }) => {

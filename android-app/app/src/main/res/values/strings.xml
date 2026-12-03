@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="delete_account_title">Delete account</string>
+    <string name="delete_account_body">Your NERIVA profile, lesson history, and progress will be permanently deleted, including progress shared with a linked Telegram account. Confirm with your current password.</string>
+    <string name="delete_account_pending">Deleting…</string>
+    <string name="delete_account_wrong_password">The current password is incorrect.</string>
+    <string name="delete_account_sign_in">Sign in again to check whether your account is still active.</string>
+    <string name="delete_account_rate_limit">Too many attempts. Try again later.</string>
+    <string name="delete_account_failed">Could not confirm account deletion. Check your connection and try again.</string>
+    <string name="delete_account_cleanup_failed">Account deleted. Clear app storage in Android Settings to remove remaining local data.</string>
     <string name="app_name">NERIVA</string>
     <string name="accent_strength">Accent</string>
     <string name="account">Account</string>

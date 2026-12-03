@@ -66,6 +66,7 @@ type webAPI struct {
 	trustedProxyNets   []net.IPNet
 	pronunciationMu    sync.Mutex
 	pronunciationCache map[string][]byte
+	accountRequests    [64]sync.RWMutex
 }
 
 type webRateBucket struct {
@@ -175,6 +176,7 @@ func (api *webAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/profile", api.handleAuthProfile)
 	mux.HandleFunc("/api/auth/password", api.handleAuthPassword)
 	mux.HandleFunc("/api/auth/logout", api.handleAuthLogout)
+	mux.HandleFunc("/api/auth/delete-account", api.handleAuthDeleteAccount)
 	mux.HandleFunc("/api/session", api.handleSession)
 	mux.HandleFunc("/api/settings", api.handleSettings)
 	mux.HandleFunc("/api/navigation-layout", api.handleNavigationLayout)
@@ -258,23 +260,34 @@ func (api *webAPI) withCORS(next http.Handler) http.Handler {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
-			if r.URL.Path != "/api/health" && !api.allowAPITraffic(r) {
+			id, authenticated := api.sessionUserID(r)
+			if r.URL.Path != "/api/health" && !api.allowAPITraffic(r, id) {
 				writeAPIError(w, http.StatusTooManyRequests, "Too many requests. Try again later.")
 				return
+			}
+			if authenticated {
+				lock := &api.accountRequests[uint64(id)%uint64(len(api.accountRequests))]
+				if r.URL.Path == "/api/auth/delete-account" && r.Method == http.MethodPost {
+					lock.Lock()
+					defer lock.Unlock()
+				} else {
+					lock.RLock()
+					defer lock.RUnlock()
+				}
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func (api *webAPI) allowAPITraffic(r *http.Request) bool {
+func (api *webAPI) allowAPITraffic(r *http.Request, userID int64) bool {
 	if !api.allowRate(r, "api-ip:1m", 240, time.Minute) {
 		return false
 	}
 	if !api.allowRate(r, "api-ip:10m", 1200, 10*time.Minute) {
 		return false
 	}
-	if userID, ok := api.sessionUserID(r); ok {
+	if userID != 0 {
 		return api.allowRate(r, "api-user:"+strconv.FormatInt(userID, 10), 180, time.Minute)
 	}
 	return api.allowRate(r, "api-anon", 80, time.Minute)
@@ -4512,7 +4525,18 @@ func (api *webAPI) sessionUserID(r *http.Request) (int64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	expected := api.signSessionID(parts[0])
+	if api.bot == nil {
+		return 0, false
+	}
+	store, err := api.webAccountStore()
+	if err != nil {
+		return 0, false
+	}
+	account, ok, err := store.getWebAccountByUserID(userID)
+	if err != nil || !ok {
+		return 0, false
+	}
+	expected := api.signSessionID(sessionSignatureInput(parts[0], account.SessionNonce))
 	if subtle.ConstantTimeCompare(signature, expected) != 1 {
 		return 0, false
 	}
@@ -4520,8 +4544,16 @@ func (api *webAPI) sessionUserID(r *http.Request) (int64, bool) {
 }
 
 func (api *webAPI) setSessionCookie(w http.ResponseWriter, userID int64) {
+	store, err := api.webAccountStore()
+	if err != nil {
+		return
+	}
+	account, ok, err := store.getWebAccountByUserID(userID)
+	if err != nil || !ok {
+		return
+	}
 	rawID := strconv.FormatInt(userID, 10)
-	value := rawID + "." + base64.RawURLEncoding.EncodeToString(api.signSessionID(rawID))
+	value := rawID + "." + base64.RawURLEncoding.EncodeToString(api.signSessionID(sessionSignatureInput(rawID, account.SessionNonce)))
 	cookie := &http.Cookie{
 		Name:     webSessionCookieName,
 		Value:    value,
@@ -4535,6 +4567,13 @@ func (api *webAPI) setSessionCookie(w http.ResponseWriter, userID int64) {
 		cookie.Domain = strings.TrimSpace(api.cfg.WebCookieDomain)
 	}
 	http.SetCookie(w, cookie)
+}
+
+func sessionSignatureInput(rawID, nonce string) string {
+	if nonce == "" {
+		return rawID
+	}
+	return rawID + "." + nonce
 }
 
 func (api *webAPI) clearSessionCookie(w http.ResponseWriter) {

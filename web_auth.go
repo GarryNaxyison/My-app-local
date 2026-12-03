@@ -35,12 +35,13 @@ var (
 )
 
 type webAccount struct {
-	UserID      int64
-	Login       string
-	PasswordSet bool
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	LastLoginAt time.Time
+	UserID       int64
+	SessionNonce string
+	Login        string
+	PasswordSet  bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	LastLoginAt  time.Time
 }
 
 type webProgressSummary struct {
@@ -239,6 +240,19 @@ func (b *webAuthBroker) sweepLocked(now time.Time) {
 		if now.UTC().After(request.ExpiresAt) {
 			delete(b.requests, token)
 			if request.Profile.ID != 0 {
+				delete(b.pendingBy, request.Profile.ID)
+			}
+		}
+	}
+}
+
+func (b *webAuthBroker) removeAccountRequests(userID int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for token, request := range b.requests {
+		if request.CurrentUserID == userID || request.Profile.ID == userID {
+			delete(b.requests, token)
+			if b.pendingBy[request.Profile.ID] == token {
 				delete(b.pendingBy, request.Profile.ID)
 			}
 		}

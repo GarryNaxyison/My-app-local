@@ -20,14 +20,22 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
         load()
     }
 
+    @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         val host = url.host
         this.cookies[host] = cookies.filter { it.persistent }.toMutableList()
         save()
     }
 
+    @Synchronized
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         return cookies[url.host]?.filterNot { it.expiresAt < System.currentTimeMillis() } ?: emptyList()
+    }
+
+    @Synchronized
+    fun clear() {
+        cookies.clear()
+        prefs.edit().remove("cookies_json").apply()
     }
 
     private fun save() {

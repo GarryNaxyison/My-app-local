@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="delete_account_title">Удалить аккаунт</string>
+    <string name="delete_account_body">Профиль NERIVA, история занятий и прогресс будут удалены без возможности восстановления. Это касается и прогресса, общего с привязанным Telegram. Подтвердите действие текущим паролем.</string>
+    <string name="delete_account_pending">Удаление…</string>
+    <string name="delete_account_wrong_password">Неверный текущий пароль.</string>
+    <string name="delete_account_sign_in">Войдите снова, чтобы проверить, действует ли ваш аккаунт.</string>
+    <string name="delete_account_rate_limit">Слишком много попыток. Попробуйте позже.</string>
+    <string name="delete_account_failed">Не удалось подтвердить удаление аккаунта. Проверьте подключение и попробуйте снова.</string>
+    <string name="delete_account_cleanup_failed">Аккаунт удалён. Чтобы удалить оставшиеся локальные данные, очистите хранилище NERIVA в настройках Android.</string>
     <string name="app_name">NERIVA</string>
     <string name="accent_strength">Акцент</string>
     <string name="account">Аккаунт</string>

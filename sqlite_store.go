@@ -398,6 +398,7 @@ func (s *sqliteStore) init() error {
 		`ALTER TABLE users ADD COLUMN referral_code TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN referral_balance_kopecks INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE users ADD COLUMN referral_level_rewarded INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE web_accounts ADD COLUMN session_nonce TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range migrations {
 		if _, err := s.db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
@@ -506,8 +507,8 @@ func (s *sqliteStore) createWebAccount(userID int64, login string, passwordHash 
 		return webAccount{}, errWebLoginTaken
 	}
 	now := time.Now().UTC()
-	_, err = s.db.Exec(`INSERT INTO web_accounts (user_id, login, login_normalized, password_hash, created_at, updated_at, last_login_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	_, err = s.db.Exec(`INSERT INTO web_accounts (user_id, login, login_normalized, password_hash, created_at, updated_at, last_login_at, session_nonce)
+		VALUES (?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))`,
 		userID, login, login, passwordHash, formatDBTime(now), formatDBTime(now), formatDBTime(now))
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "constraint") {
@@ -851,7 +852,7 @@ func (s *sqliteStore) ensureTelegramWebAccount(profile telegramWebProfile, curre
 
 	if currentAccountOK {
 		_, err = s.db.Exec(`UPDATE web_accounts
-			SET user_id = ?, login = ?, login_normalized = ?, updated_at = ?, last_login_at = ?
+			SET user_id = ?, login = ?, login_normalized = ?, updated_at = ?, last_login_at = ?, session_nonce = lower(hex(randomblob(16)))
 			WHERE user_id = ?`,
 			profile.ID, login, login, formatDBTime(now), formatDBTime(now), currentAccount.UserID)
 		if err != nil {
@@ -1126,10 +1127,10 @@ func maxInt(a int, b int) int {
 }
 
 func (s *sqliteStore) getWebAccount(where string, arg any) (webAccount, string, bool, error) {
-	row := s.db.QueryRow(`SELECT user_id, login, password_hash, created_at, updated_at, last_login_at FROM web_accounts `+where, arg)
+	row := s.db.QueryRow(`SELECT user_id, login, password_hash, created_at, updated_at, last_login_at, session_nonce FROM web_accounts `+where, arg)
 	var account webAccount
 	var passwordHash, createdAt, updatedAt, lastLoginAt string
-	err := row.Scan(&account.UserID, &account.Login, &passwordHash, &createdAt, &updatedAt, &lastLoginAt)
+	err := row.Scan(&account.UserID, &account.Login, &passwordHash, &createdAt, &updatedAt, &lastLoginAt, &account.SessionNonce)
 	if errors.Is(err, sql.ErrNoRows) {
 		return webAccount{}, "", false, nil
 	}

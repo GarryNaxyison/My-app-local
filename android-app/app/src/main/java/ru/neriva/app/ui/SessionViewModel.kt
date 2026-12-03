@@ -2,11 +2,17 @@ package ru.neriva.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 import ru.neriva.app.NERIVAApp
+import ru.neriva.app.R
 import ru.neriva.app.data.model.SessionData
 
 data class SessionUiState(
@@ -14,6 +20,10 @@ data class SessionUiState(
     val isLoggedIn: Boolean? = null,
     val session: SessionData? = null,
     val error: String? = null,
+    val isDeletingAccount: Boolean = false,
+    val accountDeleted: Boolean = false,
+    val accountCleanupFailed: Boolean = false,
+    val deleteAccountError: Int? = null,
 )
 
 class SessionViewModel : ViewModel() {
@@ -47,6 +57,39 @@ class SessionViewModel : ViewModel() {
         viewModelScope.launch {
             app.authRepo.logout()
             _state.value = SessionUiState(isLoading = false, isLoggedIn = false)
+        }
+    }
+
+    fun deleteAccount(password: String) {
+        if (_state.value.isDeletingAccount) return
+        _state.value = _state.value.copy(isDeletingAccount = true, deleteAccountError = null)
+        viewModelScope.launch {
+            try {
+                app.authRepo.deleteAccount(password)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val message = when ((error as? HttpException)?.code()) {
+                    401 -> R.string.delete_account_sign_in
+                    403 -> R.string.delete_account_wrong_password
+                    429 -> R.string.delete_account_rate_limit
+                    else -> R.string.delete_account_failed
+                }
+                _state.value = _state.value.copy(isDeletingAccount = false, deleteAccountError = message)
+                return@launch
+            }
+            val cleaned = withContext(NonCancellable + Dispatchers.IO) {
+                app.cookieJar.clear()
+                val clearedPhrasebook = runCatching { app.database.phrasebookDao().clear() }.isSuccess
+                val files = app.cacheDir.listFiles().orEmpty().filter { file ->
+                    file.isFile && listOf("tts", "reply", "tool-image").any(file.name::startsWith)
+                }
+                val clearedFiles = files.map { it.delete() || !it.exists() }.all { it }
+                clearedPhrasebook && clearedFiles
+            }
+            _state.value = SessionUiState(
+                isLoading = false, isLoggedIn = false, accountDeleted = true, accountCleanupFailed = !cleaned,
+            )
         }
     }
 }

@@ -36,6 +36,11 @@ class AuthRepository(
         prefs.edit().putBoolean("logged_in", false).apply()
     }
 
+    suspend fun deleteAccount(currentPassword: String) {
+        check(api.deleteAccount(DeleteAccountRequest(currentPassword)).ok)
+        prefs.edit().putBoolean("logged_in", false).apply()
+    }
+
     suspend fun changePassword(oldPassword: String?, newPassword: String, confirmPassword: String) {
         api.changePassword(PasswordRequest(oldPassword, newPassword, confirmPassword))
     }

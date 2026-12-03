@@ -112,7 +112,7 @@ const documents = {
         title: "8. Сроки хранения и удаление",
         blocks: [
           "Данные аккаунта, настройки и учебный прогресс хранятся в течение действия аккаунта. Учебные материалы пользователя хранятся в составе истории, пока они нужны для доступа к занятиям и прогрессу. Данные обращений хранятся до завершения их рассмотрения. Платёжные сведения хранятся в течение сроков, установленных для расчётов и учёта применимым законодательством.",
-          "Чтобы запросить удаление аккаунта или отдельных данных, напишите на support@neriva.ru и укажите логин. Оператор может запросить подтверждение, что аккаунт принадлежит вам. После подтверждения данные удаляются в сроки, предусмотренные законодательством, за исключением сведений, для которых закон требует дальнейшего хранения.",
+          "В NERIVA для Android откройте «Настройки → Удалить аккаунт» и подтвердите действие текущим паролем. После подтверждения удаляются профиль и связанные учебные данные, в том числе общий прогресс при привязке Telegram. Чтобы запросить удаление отдельных данных или получить помощь с аккаунтом, напишите на support@neriva.ru. Сведения, подлежащие обязательному хранению, обрабатываются в объёме и в течение срока, предусмотренных законом.",
         ],
       },
       {
@@ -430,7 +430,7 @@ const englishDocuments = {
         title: "8. Retention and deletion",
         blocks: [
           "Account data, preferences, and learning progress are retained while the account is active. Learning content is retained in the lesson history while needed for access to lessons and progress. Support requests are retained until resolved. Payment records are retained for the settlement and accounting periods required by applicable law.",
-          "To request deletion of an account or specific data, email support@neriva.ru and provide your username. The operator may ask you to verify that you own the account. After verification, the data is deleted within the time required by law, except for records subject to a legal retention requirement.",
+          "In NERIVA for Android, open Settings, select Delete account, and confirm with your current password. This removes your profile and associated learning data, including progress shared with a linked Telegram account. To request removal of specific data or get help with your account, email support@neriva.ru. Information subject to mandatory retention is processed only as required by law.",
         ],
       },
       {
