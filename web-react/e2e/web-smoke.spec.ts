@@ -3822,8 +3822,14 @@ test("regression: desktop tools selector buttons stay compact", async ({ page, i
 });
 
 test("restaurant roleplay reveals its hints in order", async ({ page }) => {
+  const turns: string[] = [];
+  await page.route("**/api/practice", async (route) => {
+    turns.push(route.request().postDataJSON().text);
+    await route.fulfill({ json: { reply: "What would you like to order?" } });
+  });
   await page.goto("/app/?view=roleplay");
   await page.locator(".roleplay-grid-v2 button").first().click();
+  await expect(page.locator(".roleplay-dialog-scroll-v2")).toContainText("What would you like to order?");
   const guidance = page.locator(".roleplay-guidance");
   await expect(guidance).toContainText(/Закажите|Order/);
   const hint = guidance.getByRole("button", { name: /Подсказка|Hint/ });
@@ -3839,6 +3845,14 @@ test("restaurant roleplay reveals its hints in order", async ({ page }) => {
   await reply.fill("Could I have the soup, please?");
   await reply.press("Enter");
   await expect(guidance.getByRole("status")).toContainText(/Цель выполнена|Goal reached/);
+  expect(turns[0]).not.toContain("Previous exchange");
+  expect(turns[0]).toContain("AI role: waiter");
+  expect(turns[0]).toContain("Learner role: customer");
+  expect(turns[0]).toContain("Opening line: What would you like to order?");
+  expect(turns[1]).toContain("Previous exchange");
+  expect(turns[1]).toContain("Could I have the menu, please?");
+  expect(turns[1]).toContain("What would you like to order?");
+  expect(turns[1]).toContain("Learner line: Could I have the soup, please?");
 });
 
 test("roleplay scenario cards show concrete roles instead of the generic roleplay label", async ({ page }) => {
@@ -4683,6 +4697,12 @@ test("regression: every roleplay scenario starts and sends its own scenario prom
   }
 
   expect(prompts).toHaveLength(roleplayScenarioIds.length);
+  expect(prompts.every((prompt) => !prompt.includes("Previous exchange"))).toBe(true);
+  for (const field of ["Opening line", "AI role", "Goal"]) {
+    const values = prompts.map((prompt) => prompt.split("\n").find((line) => line.startsWith(field + ": ")));
+    expect(values.every(Boolean)).toBe(true);
+    expect(new Set(values).size).toBe(roleplayScenarioIds.length);
+  }
   expect(prompts.every((prompt, index) => prompt.includes("ROLEPLAY_TOOL_V2") && prompt.includes(`Learner line: Scenario answer ${index + 1}`) && prompt.includes("do not repeat a correction already given"))).toBe(true);
   expect(new Set(prompts.map((prompt) => prompt.match(/^Scenario: (.+)$/m)?.[1] || "")).size).toBe(roleplayScenarioIds.length);
 });

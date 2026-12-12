@@ -904,4 +904,10 @@
     <string name="weekly_active_day">%1$s, было занятие</string>
     <string name="weekly_rest_day">%1$s, занятий не отмечено</string>
     <string name="weekly_example">Ваш последний верный ответ</string>
+    <string name="scene_goal">Закажите блюдо у официанта.</string>
+    <string name="scene_retry">Попробуйте заказать суп, салат или пасту.</string>
+    <string name="scene_success">Вы заказали блюдо. Цель выполнена!</string>
+    <string name="scene_load_error">Не удалось открыть сцену.</string>
+    <string name="scene_send_error">Не удалось отправить ответ. Попробуйте ещё раз.</string>
+    <string name="scene_limit">Дневной лимит практики исчерпан.</string>
 </resources>

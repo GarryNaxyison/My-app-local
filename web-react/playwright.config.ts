@@ -12,9 +12,11 @@ export default defineConfig({
     video: "retain-on-failure",
   },
   webServer: {
-    command: "npm run preview -- --strictPort",
+    command: process.env.NERIVA_TEST_SOURCE === "1"
+      ? "npx vite --host 127.0.0.1 --port 4174 --strictPort"
+      : "npm run preview -- --strictPort",
     url: "http://127.0.0.1:4174/app/",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && process.env.NERIVA_TEST_SOURCE !== "1",
     timeout: 120_000,
   },
   projects: [

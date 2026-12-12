@@ -16,48 +16,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-data class RoleplayScenario(
-    val id: String,
-    val title: String,
-    val description: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector
-)
+private val RoleplayScene.icon get() = when (this) {
+    RoleplayScene.RESTAURANT -> Icons.Default.Restaurant
+    RoleplayScene.WORK -> Icons.Default.Work
+    RoleplayScene.TRAVEL -> Icons.Default.Flight
+    RoleplayScene.EXAM -> Icons.Default.Quiz
+    RoleplayScene.SMALL_TALK -> Icons.Default.Chat
+    RoleplayScene.HOTEL -> Icons.Default.Hotel
+    RoleplayScene.SHOPPING -> Icons.Default.ShoppingBag
+    RoleplayScene.DOCTOR -> Icons.Default.LocalHospital
+    RoleplayScene.JOB_INTERVIEW -> Icons.Default.BusinessCenter
+    RoleplayScene.BANK -> Icons.Default.AccountBalance
+}
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoleplayScenariosScreen(navController: androidx.navigation.NavHostController) {
-    val scenarios = listOf(
-        RoleplayScenario("restaurant", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_restaurant), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_restaurant_description), Icons.Default.Restaurant),
-        RoleplayScenario("work", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_work), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_work_description), Icons.Default.Work),
-        RoleplayScenario("travel", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_travel), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_travel_description), Icons.Default.Flight),
-        RoleplayScenario("exam", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_exam), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_exam_description), Icons.Default.Quiz),
-        RoleplayScenario("small-talk", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_small_talk), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_small_talk_description), Icons.Default.Chat),
-        RoleplayScenario("hotel", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_hotel), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_hotel_description), Icons.Default.Hotel),
-        RoleplayScenario("shopping", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_shopping), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_shopping_description), Icons.Default.ShoppingBag),
-        RoleplayScenario("doctor", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_doctor), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_doctor_description), Icons.Default.LocalHospital),
-        RoleplayScenario("job-interview", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_job_interview), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_job_interview_description), Icons.Default.BusinessCenter),
-        RoleplayScenario("bank", ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_bank), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_bank_description), Icons.Default.AccountBalance),
-    )
-
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(stringResource(R.string.roleplay)) })
-    }) { padding ->
+    ScreenScaffold(stringResource(R.string.roleplay), navController) { padding ->
         LazyColumn(
             Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 16.dp)
         ) {
-            items(scenarios) { scenario ->
+            items(RoleplayScene.entries, key = { it.id }) { scenario ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { navController.navigate("roleplay/${scenario.id}") }
+                    onClick = { navController.navigate(scenario.route) { launchSingleTop = true } }
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(scenario.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                         Spacer(Modifier.width(16.dp))
                         Column {
-                            Text(scenario.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(scenario.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(scenario.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(scenario.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

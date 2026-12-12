@@ -2168,13 +2168,18 @@ func (api *webAPI) handlePractice(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !input.fromVoice && len(input.imageBytes) == 0 {
+		if scene, ok := parseRoleplayTurn(input.text); ok {
+			input.roleplay, input.text = input.text, scene.line
+		}
+	}
 	if input.text == "" && len(input.imageBytes) == 0 {
 		writeAPIError(w, http.StatusBadRequest, "empty message")
 		return
 	}
 	language := userLearningLanguage(user)
 	interfaceLanguage := userInterfaceLanguage(user)
-	if !input.fromVoice && len(input.imageBytes) == 0 && practiceInputNeedsCompleteSentence(input.text, language) {
+	if input.roleplay == "" && !input.fromVoice && len(input.imageBytes) == 0 && practiceInputNeedsCompleteSentence(input.text, language) {
 		writeAPIError(w, http.StatusBadRequest, practiceCompleteSentenceMessage(interfaceLanguage))
 		return
 	}
@@ -2203,7 +2208,13 @@ func (api *webAPI) handlePractice(w http.ResponseWriter, r *http.Request) {
 	}
 	practiceMessage := practiceImageMessage(input.text, imageContext)
 	practiceHistory := trimPracticeHistory(append(user.PracticeHistory, practiceMessage), practiceMemoryLimit)
-	raw, err := api.bot.openrouter.complete(r.Context(), practicePrompt(language, interfaceLanguage, user.Level, practiceHistory, user.LearningFocus, user.PracticeCount), 0.6, 900)
+	var prompt []chatMessage
+	if input.roleplay != "" {
+		prompt = roleplayPrompt(language, interfaceLanguage, input.roleplay, user.LearningFocus)
+	} else {
+		prompt = practicePrompt(language, interfaceLanguage, user.Level, practiceHistory, user.LearningFocus, user.PracticeCount)
+	}
+	raw, err := api.bot.openrouter.complete(r.Context(), prompt, 0.6, 900)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "Не получилось ответить: "+err.Error())
 		return
@@ -2220,9 +2231,11 @@ func (api *webAPI) handlePractice(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := api.bot.store.savePracticeHistory(user.TelegramID, practiceHistory); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, err.Error())
-		return
+	if input.roleplay == "" {
+		if err := api.bot.store.savePracticeHistory(user.TelegramID, practiceHistory); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	promotedTo, err := api.bot.maybePromoteLearningLevelForWeb(r.Context(), user.TelegramID, user.FirstName)
 	if err != nil {
@@ -3871,6 +3884,7 @@ func isMultipartRequest(r *http.Request) bool {
 }
 
 type webPracticeInput struct {
+	roleplay      string
 	text          string
 	fromVoice     bool
 	pronunciation *pronunciationAssessment
@@ -3967,8 +3981,7 @@ func (api *webAPI) readPracticeInput(w http.ResponseWriter, r *http.Request, use
 			return webPracticeInput{}, false
 		}
 		assessment := api.bot.buildPronunciationAssessment(r.Context(), user, "", transcription, pronunciationModeFree)
-		input.text = strings.TrimSpace(transcription.Text)
-		input.fromVoice = true
+		input.applyTranscript(transcription.Text)
 		input.pronunciation = &assessment
 	}
 

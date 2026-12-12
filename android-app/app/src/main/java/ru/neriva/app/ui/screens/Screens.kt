@@ -202,59 +202,6 @@ fun OnboardingScreen(onComplete: () -> Unit) {
     }
 }
 
-// ---- Roleplay ----
-
-@Composable
-fun RoleplayScreen(navController: androidx.navigation.NavHostController) {
-    val app = NERIVAApp.instance
-    val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
-    val scope = rememberCoroutineScope()
-    val scenarios = listOf(ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_travel), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_work), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay_scenario_exam), ru.neriva.app.NERIVAApp.instance.getString(R.string.roleplay))
-    var selected by remember { mutableStateOf<String?>(null) }
-    var messages by remember { mutableStateOf(listOf<Pair<String, String>>()) }
-    var input by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-
-    ScreenScaffold(stringResource(R.string.roleplay), navController) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
-            if (selected == null) {
-                Text(stringResource(R.string.roleplay), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(12.dp))
-                scenarios.forEach { s ->
-                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), onClick = { selected = s }) {
-                        Text(s, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-            } else {
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(messages) { (role, text) ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(if (role == "user") ru.neriva.app.NERIVAApp.instance.getString(R.string.you) else "AI", style = MaterialTheme.typography.labelSmall)
-                                Text(text, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    OutlinedTextField(value = input, onValueChange = { input = it }, label = { Text(stringResource(R.string.send)) }, modifier = Modifier.weight(1f))
-                    IconButton(onClick = {
-                        if (input.isNotBlank() && !loading) {
-                            val msg = input; input = ""
-                            messages = messages + ("user" to msg)
-                            scope.launch {
-                                loading = true
-                                try { val r = repo.send(message = msg); messages = messages + ("ai" to (r.message ?: "...")) }
-                                catch (_: Exception) {} finally { loading = false }
-                            }
-                        }
-                    }) { Icon(Icons.Default.Send, ru.neriva.app.NERIVAApp.instance.getString(R.string.send)) }
-                }
-            }
-        }
-    }
-}
-
 // ---- Shadowing ----
 
 @Composable

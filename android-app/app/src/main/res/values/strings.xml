@@ -907,4 +907,10 @@
     <string name="weekly_active_day">%1$s, trained</string>
     <string name="weekly_rest_day">%1$s, no training recorded</string>
     <string name="weekly_example">Your latest correct answer</string>
+    <string name="scene_goal">Order a dish from the waiter.</string>
+    <string name="scene_retry">Try ordering soup, salad or pasta.</string>
+    <string name="scene_success">You ordered a dish. Goal reached!</string>
+    <string name="scene_load_error">Could not load the scene.</string>
+    <string name="scene_send_error">Could not send your reply. Try again.</string>
+    <string name="scene_limit">Daily practice limit reached.</string>
 </resources>

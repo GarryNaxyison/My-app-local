@@ -488,10 +488,10 @@ type RoleplayScenario = {
   id: string;
   title: string;
   description: string;
-  prompt?: string;
-  goal?: string;
-  learnerRole?: string;
-  aiRole?: string;
+  opening: string;
+  goal: string;
+  learnerRole: string;
+  aiRole: string;
   difficulty: string;
   icon: LucideIcon;
 };
@@ -597,46 +597,65 @@ const navItems: NavItem[] = [
 const roleplayScenarios: RoleplayScenario[] = [
   {
     id: "restaurant",
+    aiRole: "waiter",
+    learnerRole: "customer",
+    goal: "Order a dish",
+    opening: "What would you like to order?",
     title: "Ресторан",
     description: "Заказ, уточнения, вежливые просьбы и реакция официанта.",
-    prompt: "Roleplay: you are a waiter in a restaurant. Ask me what I would like to order, correct my phrasing, and keep the dialogue at my CEFR level.",
     difficulty: "A1-B1",
     icon: MessageCircle,
   },
   {
     id: "work",
+    aiRole: "colleague",
+    learnerRole: "team member",
+    goal: "Agree on the next task and deadline",
+    opening: "What should we finish first?",
     title: "Работа",
     description: "Созвон, задача, сроки, короткие деловые ответы.",
-    prompt: "Roleplay: you are my colleague at work. Ask about a task deadline, correct my answer, and ask one follow-up question.",
     difficulty: "A2-B2",
     icon: Users,
   },
   {
     id: "travel",
+    aiRole: "station clerk",
+    learnerRole: "traveller",
+    goal: "Buy a ticket and check the time",
+    opening: "Where would you like to go?",
     title: "Путешествие",
     description: "Аэропорт, отель, маршрут и бытовые уточнения.",
-    prompt: "Roleplay: you are a travel assistant. Ask me about my hotel booking and help me answer naturally.",
     difficulty: "A1-B2",
     icon: Sparkles,
   },
   {
     id: "exam",
+    aiRole: "examiner",
+    learnerRole: "student",
+    goal: "Give an opinion and a reason",
+    opening: "What is your favourite season and why?",
     title: "Экзамен",
     description: "Короткий устный ответ, аргументы и аккуратные исправления.",
-    prompt: "Roleplay: you are an oral exam interviewer. Ask me one CEFR-level speaking question, evaluate my answer, and give a better version.",
     difficulty: "A2-C1",
     icon: Trophy,
   },
   {
     id: "small-talk",
+    aiRole: "new acquaintance",
+    learnerRole: "guest",
+    goal: "Introduce yourself and ask a question",
+    opening: "Hi, how do you know the host?",
     title: "Small talk",
     description: "Лёгкая беседа, вопросы и естественные реакции.",
-    prompt: "Roleplay: start a casual small-talk conversation. Keep it natural, ask one question at a time, and correct me gently.",
     difficulty: "A1-B2",
     icon: MessageCircle,
   },
   {
     id: "hotel",
+    aiRole: "hotel receptionist",
+    learnerRole: "guest",
+    goal: "Check in with a reservation",
+    opening: "Welcome! What name is the reservation under?",
     title: "Hotel check-in",
     description: "Check in, ask about breakfast, Wi-Fi, room issues, and late checkout.",
     difficulty: "A1-B2",
@@ -644,6 +663,10 @@ const roleplayScenarios: RoleplayScenario[] = [
   },
   {
     id: "shopping",
+    aiRole: "shop assistant",
+    learnerRole: "shopper",
+    goal: "Ask about size and price",
+    opening: "What size are you looking for?",
     title: "Shopping",
     description: "Ask for size, color, price, return policy, and compare options.",
     difficulty: "A1-B1",
@@ -651,6 +674,10 @@ const roleplayScenarios: RoleplayScenario[] = [
   },
   {
     id: "doctor",
+    aiRole: "clinic receptionist",
+    learnerRole: "visitor",
+    goal: "Book an appointment",
+    opening: "When would you like to come in?",
     title: "Doctor visit",
     description: "Describe symptoms, ask for advice, understand simple instructions.",
     difficulty: "A2-B2",
@@ -658,6 +685,10 @@ const roleplayScenarios: RoleplayScenario[] = [
   },
   {
     id: "job-interview",
+    aiRole: "interviewer",
+    learnerRole: "candidate",
+    goal: "Describe relevant experience",
+    opening: "Could you tell me about your last job?",
     title: "Job interview",
     description: "Introduce experience, answer strengths, goals, and follow-up questions.",
     difficulty: "B1-C1",
@@ -665,6 +696,10 @@ const roleplayScenarios: RoleplayScenario[] = [
   },
   {
     id: "bank",
+    aiRole: "bank clerk",
+    learnerRole: "customer",
+    goal: "Ask about a payment without sharing private information",
+    opening: "How can I help you with your payment?",
     title: "Bank and payment",
     description: "Ask about a card, transfer, fee, failed payment, and confirmation.",
     difficulty: "A2-B2",
@@ -2763,7 +2798,7 @@ export function App() {
   const startRoleplayScenario = async (scenario: RoleplayScenario) => {
     const title = roleplayScenarioTitle(scenario, user);
     const description = roleplayScenarioDescription(scenario, user);
-    const aiLine = copy("roleplay_opening_line", "Hi! Do you have a minute?");
+    const aiLine = user.learning_language === "en" ? scenario.opening : copy("roleplay_opening_line", "Hi! Do you have a minute?");
     const body = [
       description,
       `${copy("roleplay_ai_line", "AI")}: ${aiLine}`,
@@ -2785,7 +2820,12 @@ export function App() {
       setStatus({ kind: "error", text: copy("add_input_first", "Add text, voice, or a practice photo first.") });
       return;
     }
-    const prompt = buildRoleplayScenarioPrompt(scenario, user, session as SessionData, copy, learnerText || copy("voice_message", "Voice message"));
+    const prior = roleplayResult?.details;
+    const previous = prior?.scenario_id === scenario.id && prior.roleplay_language === user.learning_language
+      ? { learner: asText(prior.roleplay_line), character: asText(prior.reply) }
+      : undefined;
+    const prompt = buildRoleplayScenarioPrompt(scenario, user, session as SessionData,
+      learnerText || copy("voice_message", "Voice message"), previous);
     const title = roleplayScenarioTitle(scenario, user);
     const payload = await runAction("roleplay", async () => {
       if (!voice) return api<ApiRecord>("/api/practice", { method: "POST", body: { text: prompt } });
@@ -2799,6 +2839,9 @@ export function App() {
     const transcript = asText(learnerText || (voice ? record.transcript || copy("voice_message", "Voice message") : ""), "");
     const result = panelMessage(formatLearningRecord(record, copy, copy("roleplay_ready", "Roleplay is ready.")), "success", title, {
       ...record,
+      scenario_id: scenario.id,
+      roleplay_language: user.learning_language,
+      roleplay_line: voice ? asText(record.transcript) : learnerText,
       submitted_roleplay_text: voice ? "" : learnerText,
     }, "roleplay");
     setRoleplayResult(result);
@@ -4516,16 +4559,14 @@ function buildRoleplayScenarioPrompt(
   scenario: RoleplayScenario,
   user: UserProfile,
   session: SessionData,
-  copy: (key: string, fallback: string) => string,
   learnerLine = "",
+  previous?: { learner: string; character: string },
 ) {
   const interfaceName = languageDisplayName(user.interface_language || "ru", session.interface_languages);
   const learningName = languageDisplayName(user.learning_language || "en", session.learning_languages);
   const title = roleplayScenarioTitle(scenario, user);
   const description = roleplayScenarioDescription(scenario, user);
-  const goal = scenario.goal || title;
-  const learnerRole = scenario.learnerRole || copy("learner", "learner");
-  const aiRole = scenario.aiRole || title;
+  const { goal, learnerRole, aiRole } = scenario;
   return [
     "ROLEPLAY_TOOL_V2",
     `Interface language: ${interfaceName}`,
@@ -4536,6 +4577,11 @@ function buildRoleplayScenarioPrompt(
     `Learner role: ${learnerRole}`,
     `AI role: ${aiRole}`,
     `Goal: ${goal}`,
+    ...(!previous?.learner && user.learning_language === "en" ? [`Opening line: ${scenario.opening}`] : []),
+    ...(previous?.learner && previous.character ? [`Previous exchange (context only): ${JSON.stringify({
+      learner: previous.learner.slice(0, 500),
+      character: previous.character.slice(0, 800),
+    })}`] : []),
     learnerLine ? `Learner line: ${learnerLine}` : "Learner line: <none yet>",
     "",
     "Run this as a roleplay, not as a normal practice chat.",
@@ -6846,7 +6892,7 @@ function RoleplayView({
           <div className="chat-workspace__output">
           <div className="roleplay-dialog-card-v2">
             <div className="panel-head roleplay-dialog-head-v2">
-              <Button variant="outline" type="button" onClick={resetScenario}>
+              <Button variant="outline" type="button" disabled={busy === "roleplay"} onClick={resetScenario}>
                 <ChevronRight size={16} />
                 {copy("choose_another_scenario", "Choose another scenario")}
               </Button>
