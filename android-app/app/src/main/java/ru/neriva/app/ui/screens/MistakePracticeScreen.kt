@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.data.repo.MistakesRepository
+import ru.neriva.app.data.repo.WeeklyExample
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,6 +37,7 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
     var loading by remember { mutableStateOf(!done) }
     var xp by rememberSaveable { mutableIntStateOf(0) }
     var selectedId by rememberSaveable { mutableStateOf(reviewId) }
+    var exampleScope by rememberSaveable { mutableStateOf<String?>(null) }
     var transfer by rememberSaveable { mutableStateOf<TransferTask?>(null) }
 
     var failed by remember { mutableStateOf(false) }
@@ -77,7 +79,7 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
                 val task = transfer
                 val id = selectedId
                 if (task != null && id != null) {
-                    TransferExercise(task, id, repo) { navController.popBackStack() }
+                    TransferExercise(task, id, repo, exampleScope) { navController.popBackStack() }
                 } else {
                     TextButton(onClick = { navController.popBackStack() }) { Text(stringResource(R.string.transfer_back)) }
                 }
@@ -109,6 +111,7 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
                             if (r.correct || r.empty) {
                                 xp = r.xp ?: 0
                                 transfer = r.transferTask()
+                                exampleScope = WeeklyExample.scopeFor(r.user?.accountCode, r.user?.language)
                                 selectedId = r.mistake?.reviewId ?: selectedId
                                 done = true
                             } else {
@@ -128,7 +131,7 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
 }
 
 @Composable
-private fun TransferExercise(task: TransferTask, id: String, repo: MistakesRepository, close: () -> Unit) {
+private fun TransferExercise(task: TransferTask, id: String, repo: MistakesRepository, exampleScope: String?, close: () -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
     var tried by rememberSaveable { mutableStateOf(false) }
     var showHint by rememberSaveable { mutableStateOf(false) }
@@ -143,6 +146,7 @@ private fun TransferExercise(task: TransferTask, id: String, repo: MistakesRepos
         saveFailed = false
         try {
             recent = repo.finishTransfer(id).recent
+            runCatching { WeeklyExample.save(NERIVAApp.instance.encryptedPrefs, exampleScope, input) }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {

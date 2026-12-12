@@ -4221,7 +4221,9 @@ func (api *webAPI) handleProgress(w http.ResponseWriter, r *http.Request) {
 		api.writeCurrentUserError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": api.userDTO(user)})
+	progress := api.userDTO(user)
+	progress["habit_today"] = localDateForUser(user, time.Now())
+	writeJSON(w, http.StatusOK, map[string]any{"user": progress})
 }
 
 func (api *webAPI) handlePremiumPlans(w http.ResponseWriter, r *http.Request) {

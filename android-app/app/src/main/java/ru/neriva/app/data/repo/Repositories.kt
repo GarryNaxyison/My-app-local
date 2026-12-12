@@ -33,12 +33,12 @@ class AuthRepository(
 
     suspend fun logout() {
         try { api.logout() } catch (_: Exception) {}
-        prefs.edit().putBoolean("logged_in", false).apply()
+        prefs.edit().remove(WeeklyExample.KEY).putBoolean("logged_in", false).apply()
     }
 
     suspend fun deleteAccount(currentPassword: String) {
         check(api.deleteAccount(DeleteAccountRequest(currentPassword)).ok)
-        prefs.edit().putBoolean("logged_in", false).apply()
+        prefs.edit().remove(WeeklyExample.KEY).putBoolean("logged_in", false).apply()
     }
 
     suspend fun changePassword(oldPassword: String?, newPassword: String, confirmPassword: String) {

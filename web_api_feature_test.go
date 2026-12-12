@@ -1119,6 +1119,23 @@ func TestWebPhrasebookGetReturnsSavedItems(t *testing.T) {
 	}
 }
 
+func TestWebProgressUsesProfileHabitDate(t *testing.T) {
+	api, store, cookie := newTestWebAPI(t)
+	for _, offset := range []int{-12 * 60, 12 * 60} {
+		if err := store.setTimezone(-42, offset); err != nil {
+			t.Fatal(err)
+		}
+		account := userState{ReminderUTCOffset: offset, TimezoneSelected: true}
+		before := localDateForUser(account, time.Now())
+		progress := requestJSON(t, api, cookie, http.MethodGet, "/api/progress", nil)
+		after := localDateForUser(account, time.Now())
+		user, _ := progress["user"].(map[string]any)
+		if got := user["habit_today"]; got != before && got != after {
+			t.Fatalf("offset %d: expected profile date %s or %s, got %v", offset, before, after, got)
+		}
+	}
+}
+
 func TestWebSessionPersistsHabitLoginInDatabase(t *testing.T) {
 	api, store, cookie := newTestWebAPI(t)
 	session := requestJSON(t, api, cookie, http.MethodGet, "/api/session", nil)

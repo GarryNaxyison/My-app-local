@@ -73,7 +73,9 @@ fun HomeScreen(navController: NavHostController) {
                     TodayPath(user) { navController.navigate(it) }
                     if (!state.isLoading && state.isLoggedIn == true) {
                         key(state.session?.account?.login, user.learningLanguage) {
-                            TodayReview(user) { navController.navigate(it) { launchSingleTop = true } }
+                            TodayReview(user.premium, !user.activeLessonPrompt.isNullOrBlank()) {
+                                navController.navigate(it) { launchSingleTop = true }
+                            }
                         }
                     }
                 } else if (state.isLoading) {

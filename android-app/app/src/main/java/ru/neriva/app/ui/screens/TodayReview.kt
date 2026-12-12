@@ -12,7 +12,6 @@ import kotlinx.coroutines.CancellationException
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.R
 import ru.neriva.app.data.api.LearningReview
-import ru.neriva.app.data.model.UserProfile
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -32,7 +31,7 @@ internal fun LearningReview.canStart(premium: Boolean, activeLesson: Boolean) =
     status == "due" && !activeLesson && (source == "mistake" || (source == "ai_tutor" && premium))
 
 @Composable
-internal fun TodayReview(user: UserProfile, navigate: (String) -> Unit) {
+internal fun TodayReview(premium: Boolean, active: Boolean, navigate: (String) -> Unit) {
     val review by produceState<LearningReview?>(null) {
         try {
             value = nextReview(NERIVAApp.instance.apiClient.learningReviews().items)
@@ -44,7 +43,6 @@ internal fun TodayReview(user: UserProfile, navigate: (String) -> Unit) {
     }
     val item = review ?: return
     val mistake = item.source == "mistake"
-    val active = !user.activeLessonPrompt.isNullOrBlank()
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(if (item.status == "due") R.string.today_review_due else R.string.today_review_next),
@@ -56,7 +54,7 @@ internal fun TodayReview(user: UserProfile, navigate: (String) -> Unit) {
                 Text(date.format(Instant.parse(item.dueAt)), style = MaterialTheme.typography.bodyMedium)
             }
             if (item.status == "due" && active) Text(stringResource(R.string.today_review_active))
-            if (item.canStart(user.premium, active)) {
+            if (item.canStart(premium, active)) {
                 OutlinedButton(onClick = {
                     navigate(if (mistake) "review/mistake/${Uri.encode(item.id)}"
                         else "review/tutor/${Uri.encode(item.lessonId)}")

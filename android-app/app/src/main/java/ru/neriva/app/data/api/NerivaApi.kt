@@ -470,6 +470,7 @@ data class TransferProgress(
 
 @kotlinx.serialization.Serializable
 data class PracticeUser(
+    @kotlinx.serialization.SerialName("referral_code") val accountCode: String? = null,
     @kotlinx.serialization.SerialName("learning_language") val language: String = "",
 )
 
@@ -493,7 +494,20 @@ data class VoiceTextResponse(
 data class ProgressEnvelope(val user: ProgressResponse)
 
 @kotlinx.serialization.Serializable
+data class TrainingDay(
+    val lessons: Int = 0,
+    val practice: Int = 0,
+    val voice: Int = 0,
+    val complete: Boolean = false,
+)
+
+@kotlinx.serialization.Serializable
 data class ProgressResponse(
+    @kotlinx.serialization.SerialName("referral_code") val accountCode: String? = null,
+    @kotlinx.serialization.SerialName("learning_language") val language: String? = null,
+    @kotlinx.serialization.SerialName("active_lesson_prompt") val activeLessonPrompt: String? = null,
+    @kotlinx.serialization.SerialName("habit_today") val habitToday: String? = null,
+    @kotlinx.serialization.SerialName("habit_log") val habitLog: Map<String, TrainingDay>? = null,
     @kotlinx.serialization.SerialName("lesson_count") val lessonCount: Int = 0,
     @kotlinx.serialization.SerialName("practice_count") val practiceCount: Int = 0,
     @kotlinx.serialization.SerialName("word_game_count") val wordGameCount: Int = 0,

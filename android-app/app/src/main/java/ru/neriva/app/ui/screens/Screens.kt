@@ -797,7 +797,7 @@ fun LevelTestScreen(navController: androidx.navigation.NavHostController) {
 @Composable
 fun ProgressScreen(navController: androidx.navigation.NavHostController) {
     ScreenScaffold(stringResource(R.string.progress), navController) { padding ->
-        LearningProgressContent(padding) { p ->
+        LearningProgressContent(padding, navController) { p ->
             MetricCard("XP", "${p.xp}")
             MetricCard(stringResource(R.string.level_label), listOfNotNull(p.xpLevel.toString(), p.xpTitle?.takeIf { it.isNotBlank() }).joinToString(" · "))
             MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.lessons_total), "${p.lessonCount}")

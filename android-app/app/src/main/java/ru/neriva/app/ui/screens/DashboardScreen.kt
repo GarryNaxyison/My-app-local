@@ -28,7 +28,7 @@ fun DashboardScreen(navController: androidx.navigation.NavHostController) {
             navigationIcon = { IconButton(onClick = { navController.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, ru.neriva.app.NERIVAApp.instance.getString(R.string.back)) } }
         )
     }) { padding ->
-        LearningProgressContent(padding) { p ->
+        LearningProgressContent(padding, navController) { p ->
             Text(stringResource(R.string.progress_without_leaderboard), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             HorizontalDivider()
             StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.xp_gained_label), "${p.xp}")
@@ -52,7 +52,11 @@ fun DashboardScreen(navController: androidx.navigation.NavHostController) {
 }
 
 @Composable
-internal fun LearningProgressContent(padding: PaddingValues, content: @Composable (ProgressResponse) -> Unit) {
+internal fun LearningProgressContent(
+    padding: PaddingValues,
+    navController: androidx.navigation.NavHostController,
+    content: @Composable (ProgressResponse) -> Unit,
+) {
     val repo = NERIVAApp.instance.sessionRepo
     var attempt by remember { mutableIntStateOf(0) }
     var loading by remember(attempt) { mutableStateOf(true) }
@@ -90,8 +94,13 @@ internal fun LearningProgressContent(padding: PaddingValues, content: @Composabl
                 OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
             }
             else -> {
+                key(current.accountCode, current.language) {
+                    WeeklySummary(current, recent)
+                    TodayReview(current.premium, !current.activeLessonPrompt.isNullOrBlank()) {
+                        navController.navigate(it) { launchSingleTop = true }
+                    }
+                }
                 content(current)
-                recent?.let { Text(stringResource(R.string.transfer_recent, it)) }
             }
         }
     }

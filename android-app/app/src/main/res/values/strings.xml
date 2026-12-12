@@ -903,4 +903,8 @@
     <string name="transfer_error">Could not save your progress. Your answer is correct.</string>
     <string name="transfer_back">Go back</string>
     <string name="progress_load_failed">Could not load your progress.</string>
+    <string name="weekly_training_count">Days with training · %1$d / 7</string>
+    <string name="weekly_active_day">%1$s, trained</string>
+    <string name="weekly_rest_day">%1$s, no training recorded</string>
+    <string name="weekly_example">Your latest correct answer</string>
 </resources>

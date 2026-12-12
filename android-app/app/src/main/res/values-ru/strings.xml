@@ -900,4 +900,8 @@
     <string name="transfer_error">Не удалось сохранить результат. Ваш ответ верный.</string>
     <string name="transfer_back">Вернуться</string>
     <string name="progress_load_failed">Не удалось загрузить статистику.</string>
+    <string name="weekly_training_count">Дней с занятиями · %1$d из 7</string>
+    <string name="weekly_active_day">%1$s, было занятие</string>
+    <string name="weekly_rest_day">%1$s, занятий не отмечено</string>
+    <string name="weekly_example">Ваш последний верный ответ</string>
 </resources>
