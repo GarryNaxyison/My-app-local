@@ -82,7 +82,8 @@ class SessionViewModel : ViewModel() {
                 app.cookieJar.clear()
                 val clearedPhrasebook = runCatching { app.database.phrasebookDao().clear() }.isSuccess
                 val files = app.cacheDir.listFiles().orEmpty().filter { file ->
-                    file.isFile && listOf("tts", "reply", "tool-image").any(file.name::startsWith)
+                    file.isFile && (ru.neriva.app.audio.isVoiceCacheFile(file.name) ||
+                        listOf("tts", "reply", "tool-image").any(file.name::startsWith))
                 }
                 val clearedFiles = files.map { it.delete() || !it.exists() }.all { it }
                 clearedPhrasebook && clearedFiles

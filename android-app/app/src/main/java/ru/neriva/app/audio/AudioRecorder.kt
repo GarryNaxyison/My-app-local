@@ -1,105 +1,91 @@
 package ru.neriva.app.audio
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.os.Environment
 import java.io.File
-import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.concurrent.thread
 
-/**
- * Records mono 16-bit PCM from the microphone into a WAV file.
- *
- * Must be constructed with an Android [Context] so it can resolve an app-private
- * output directory without instantiating an Activity (which would crash).
- */
-class AudioRecorder(private val context: Context) {
-    private var audioRecord: AudioRecord? = null
-    private var isRecording = false
-    private var outputFile: File? = null
+private val recordingName = Regex("voice--?[0-9]+[.]wav")
+internal fun isVoiceCacheFile(name: String) = recordingName.matches(name)
 
-    companion object {
-        private const val SAMPLE_RATE = 16000
-        private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
-        private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
+internal fun writeWave(file: File, rate: Int, record: (RandomAccessFile) -> Unit) {
+    RandomAccessFile(file, "rw").use { output ->
+        output.setLength(0)
+        output.seek(44)
+        record(output)
+        val size = output.length().toInt() - 44
+        require(size > 0 && size % 2 == 0)
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(size + 36).put("WAVEfmt ".toByteArray())
+            .putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2)
+            .putShort(2).putShort(16).put("data".toByteArray()).putInt(size)
+        output.seek(0)
+        output.write(header.array())
     }
+}
 
-    fun startRecording(): File {
-        val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-        val outputDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "recordings")
-        outputDir.mkdirs()
-        outputDir.mkdirs()
-        val file = File(outputDir, "rec_${System.currentTimeMillis()}.wav")
-        outputFile = file
+class AudioRecorder(private val context: Context) {
+    private var device: AudioRecord? = null
+    private var writer: Thread? = null
+    @Volatile private var running = false
+    @Volatile private var completed: File? = null
 
-        audioRecord = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT, bufferSize)
-        audioRecord?.startRecording()
-        isRecording = true
-
-        Thread {
-            val buffer = ByteArray(bufferSize)
-            FileOutputStream(file).use { fos ->
-                while (isRecording) {
-                    val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
-                    if (read > 0) fos.write(buffer, 0, read)
+    @SuppressLint("MissingPermission") // The shared microphone control requests permission on tap.
+    fun startRecording() {
+        check(device == null)
+        val rate = 16000
+        val channel = AudioFormat.CHANNEL_IN_MONO
+        val format = AudioFormat.ENCODING_PCM_16BIT
+        val size = AudioRecord.getMinBufferSize(rate, channel, format)
+        check(size > 0)
+        val mic = AudioRecord(MediaRecorder.AudioSource.MIC, rate, channel, format, size)
+        device = mic
+        try {
+            check(mic.state == AudioRecord.STATE_INITIALIZED)
+            mic.startRecording()
+            check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            running = true
+            writer = thread(name = "neriva-voice") {
+                var temp: File? = null
+                try {
+                    val file = File.createTempFile("voice-", ".wav", context.cacheDir)
+                    temp = file
+                    writeWave(file, rate) { output ->
+                        val buffer = ByteArray(size)
+                        while (running) {
+                            val count = mic.read(buffer, 0, size)
+                            if (count > 0) output.write(buffer, 0, count)
+                            else if (running) error("Microphone read failed")
+                        }
+                    }
+                    completed = file
+                } catch (_: Exception) {
+                    temp?.delete()
                 }
             }
-        }.start()
-
-        return file
+        } catch (failure: Exception) {
+            stopRecording()?.delete()
+            throw failure
+        }
     }
 
     fun stopRecording(): File? {
-        isRecording = false
-        audioRecord?.stop()
-        audioRecord?.release()
-        audioRecord = null
-
-        outputFile?.let { file ->
-            // Write WAV header
-            writeWavHeader(file)
+        val mic = device ?: return null
+        running = false
+        runCatching { mic.stop() }
+        try {
+            writer?.join()
+        } finally {
+            mic.release()
+            device = null
+            writer = null
         }
-        return outputFile
-    }
-
-    fun isRecording(): Boolean = isRecording
-
-    private fun writeWavHeader(file: File) {
-        val fileSize = file.length()
-        val dataSize = fileSize - 44
-        RandomAccessFile(file, "rw").use { raf ->
-            raf.seek(0)
-            raf.writeBytes("RIFF")
-            raf.write(intToLittleEndian((dataSize + 36).toInt()))
-            raf.writeBytes("WAVE")
-            raf.writeBytes("fmt ")
-            raf.write(intToLittleEndian(16))
-            raf.write(shortToLittleEndian(1)) // PCM
-            raf.write(shortToLittleEndian(1)) // mono
-            raf.write(intToLittleEndian(SAMPLE_RATE))
-            raf.write(intToLittleEndian(SAMPLE_RATE * 2)) // byte rate
-            raf.write(shortToLittleEndian(2)) // block align
-            raf.write(shortToLittleEndian(16)) // bits per sample
-            raf.writeBytes("data")
-            raf.write(intToLittleEndian(dataSize.toInt()))
-        }
-    }
-
-    private fun intToLittleEndian(value: Int): ByteArray {
-        return byteArrayOf(
-            (value and 0xFF).toByte(),
-            (value shr 8 and 0xFF).toByte(),
-            (value shr 16 and 0xFF).toByte(),
-            (value shr 24 and 0xFF).toByte()
-        )
-    }
-
-    private fun shortToLittleEndian(value: Int): ByteArray {
-        return byteArrayOf(
-            (value and 0xFF).toByte(),
-            (value shr 8 and 0xFF).toByte()
-        )
+        return completed.also { completed = null }
     }
 }

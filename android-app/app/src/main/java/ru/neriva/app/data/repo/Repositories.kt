@@ -123,34 +123,16 @@ class PracticeRepository(private val api: NerivaApi) {
         return api.practiceVoice(voicePart, messagePart, sessionPart)
     }
 
-    suspend fun startShadowing() = api.shadowingStart()
-    suspend fun answerShadowing(answer: String, sessionId: String? = null) =
-        api.shadowingAnswer(AnswerRequest(answer, sessionId))
-
-    /** Upload a recording for the shadowing "listen & repeat" exercise. */
-    suspend fun answerShadowingVoice(audioFile: java.io.File, target: String? = null, text: String? = null): ShadowingResponse {
-        val reqFile = audioFile.asRequestBody("audio/*".toMediaTypeOrNull())
-        val voicePart = okhttp3.MultipartBody.Part.createFormData(
-            "voice", audioFile.name, reqFile
-        )
-        val targetPart = target?.takeIf { it.isNotBlank() }?.toRequestBody("text/plain".toMediaTypeOrNull())
-        val textPart = text?.takeIf { it.isNotBlank() }?.toRequestBody("text/plain".toMediaTypeOrNull())
-        return api.shadowingAnswerVoice(voicePart, targetPart, textPart)
+    suspend fun startSpeech(previous: String, shadowing: Boolean): SpeechAttempt {
+        val body = mapOf("previous" to previous)
+        return if (shadowing) api.shadowingStart(body) else api.pronunciationStart(body)
     }
 
-    suspend fun startPronunciation() = api.pronunciationStart()
-    suspend fun checkPronunciation(sessionId: String? = null, audio: String? = null) =
-        api.pronunciationCheck(PronunciationCheckRequest(sessionId, audio))
-
-    /** Upload a recording and receive a pronunciation score. */
-    suspend fun checkPronunciationVoice(audioFile: java.io.File, sessionId: String? = null): PronunciationCheckResponse {
-        val reqFile = audioFile.asRequestBody("audio/*".toMediaTypeOrNull())
-        val voicePart = okhttp3.MultipartBody.Part.createFormData(
-            "voice", audioFile.name, reqFile
-        )
-        val sessionPart = sessionId?.takeIf { it.isNotBlank() }
-            ?.toRequestBody("text/plain".toMediaTypeOrNull())
-        return api.pronunciationCheckVoice(voicePart, sessionPart)
+    suspend fun checkSpeech(file: java.io.File, target: String, shadowing: Boolean): SpeechAttempt {
+        require(target.isNotBlank())
+        val voice = okhttp3.MultipartBody.Part.createFormData("voice", file.name, file.asRequestBody("audio/wav".toMediaTypeOrNull()))
+        val phrase = target.trim().toRequestBody("text/plain; charset=utf-8".toMediaTypeOrNull())
+        return if (shadowing) api.shadowingAnswerVoice(voice, phrase) else api.pronunciationCheckVoice(voice, phrase)
     }
 
     suspend fun startLesson() = api.lessonStart()
@@ -223,17 +205,10 @@ class PhrasebookRepository(
 class ToolsRepository(private val api: NerivaApi) {
     suspend fun translate(text: String, sourceLanguage: String? = null, targetLanguage: String? = null) =
         api.translate(TranslateRequest(text, sourceLanguage, targetLanguage))
-    suspend fun translateSpeech(text: String, sourceLanguage: String? = null) =
-        api.translateSpeech(TranslateRequest(text, sourceLanguage))
-    suspend fun voiceToText(text: String, sourceLanguage: String? = null) =
-        api.voiceToText(VoiceTextRequest(text, sourceLanguage))
 
-    /** Transcribe an uploaded voice file and translate it (tools voice-to-text mode). */
-    suspend fun voiceToTextFile(audioFile: java.io.File, targetLanguage: String? = null): TranslatorResult {
-        val reqFile = audioFile.asRequestBody("audio/*".toMediaTypeOrNull())
-        val voicePart = okhttp3.MultipartBody.Part.createFormData("voice", audioFile.name, reqFile)
-        val langPart = targetLanguage?.toRequestBody("text/plain".toMediaTypeOrNull())
-        return api.voiceToTextMultipart(voicePart, langPart)
+    suspend fun voiceToTextFile(audioFile: java.io.File): VoiceTextResponse {
+        val reqFile = audioFile.asRequestBody("audio/wav".toMediaTypeOrNull())
+        return api.voiceToTextMultipart(okhttp3.MultipartBody.Part.createFormData("voice", audioFile.name, reqFile))
     }
 
     /** Translate text from an uploaded image (tools photo-translation mode). */

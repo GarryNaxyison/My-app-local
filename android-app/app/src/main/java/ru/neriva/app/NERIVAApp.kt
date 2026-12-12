@@ -15,6 +15,8 @@ import ru.neriva.app.data.repo.PhrasebookRepository
 import ru.neriva.app.data.repo.SessionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import ru.neriva.app.audio.isVoiceCacheFile
 
 class NERIVAApp : Application() {
 
@@ -38,6 +40,12 @@ class NERIVAApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        val startedAt = System.currentTimeMillis()
+        appScope.launch {
+            cacheDir.listFiles().orEmpty().filter {
+                isVoiceCacheFile(it.name) && it.isFile && it.lastModified() < startedAt
+            }.forEach { it.delete() }
+        }
 
         val masterKey = MasterKey.Builder(this)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)

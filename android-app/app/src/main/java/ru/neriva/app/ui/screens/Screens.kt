@@ -202,150 +202,6 @@ fun OnboardingScreen(onComplete: () -> Unit) {
     }
 }
 
-// ---- Shadowing ----
-
-@Composable
-fun ShadowingScreen(navController: androidx.navigation.NavHostController) {
-    val app = NERIVAApp.instance
-    val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
-    val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var isRecording by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<String?>(null) }
-    var xp by remember { mutableIntStateOf(0) }
-    val recorder = remember { ru.neriva.app.audio.AudioRecorder(app) }
-
-    LaunchedEffect(Unit) { try { text = repo.startShadowing().text } catch (_: Exception) {} finally { loading = false } }
-
-    ScreenScaffold(stringResource(R.string.shadowing), navController) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            if (loading) CircularProgressIndicator()
-            else {
-                Text(text ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.listening_phrase_fallback), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(24.dp))
-                feedback?.let {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(it, style = MaterialTheme.typography.bodyMedium)
-                            if (xp > 0) Text("+$xp XP", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                }
-                FilledIconButton(
-                    onClick = {
-                        if (isRecording) {
-                            val file = recorder.stopRecording()
-                            isRecording = false
-                            if (file != null) {
-                                loading = true
-                                scope.launch {
-                                    try {
-                                        val r = repo.answerShadowingVoice(file, text = text)
-                                        feedback = r.text ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.retry)
-                                        xp += r.xp ?: 0
-                                    } catch (_: Exception) {} finally { loading = false }
-                                }
-                            }
-                        } else {
-                            recorder.startRecording()
-                            isRecording = true
-                        }
-                    },
-                    modifier = Modifier.size(72.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(Icons.Default.Mic, if (isRecording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice), modifier = Modifier.size(36.dp))
-                }
-                Text(if (isRecording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-// ---- Pronunciation ----
-
-@Composable
-fun PronunciationScreen(navController: androidx.navigation.NavHostController) {
-    val app = NERIVAApp.instance
-    val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
-    val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var isRecording by remember { mutableStateOf(false) }
-    var score by remember { mutableIntStateOf(0) }
-    var feedback by remember { mutableStateOf<String?>(null) }
-    var weakWords by remember { mutableStateOf<List<String>>(emptyList()) }
-    var checking by remember { mutableStateOf(false) }
-    val recorder = remember { ru.neriva.app.audio.AudioRecorder(app) }
-
-    LaunchedEffect(Unit) { try { text = repo.startPronunciation().text } catch (_: Exception) {} finally { loading = false } }
-
-    ScreenScaffold(stringResource(R.string.pronunciation), navController) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            if (loading) CircularProgressIndicator()
-            else {
-                Text(stringResource(R.string.shadowing_target), style = MaterialTheme.typography.labelLarge)
-                Text(text ?: "", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(24.dp))
-
-                if (score > 0) {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Score: $score/100", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                                color = if (score >= 80) MaterialTheme.colorScheme.secondary else if (score >= 60) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
-                            feedback?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            if (weakWords.isNotEmpty()) {
-                                Text(stringResource(R.string.weak_words), style = MaterialTheme.typography.labelLarge)
-                                Text(weakWords.joinToString(", "), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                }
-
-                if (checking) {
-                    CircularProgressIndicator()
-                } else {
-                    FilledIconButton(
-                        onClick = {
-                            if (isRecording) {
-                                val file = recorder.stopRecording()
-                                isRecording = false
-                                if (file != null) {
-                                    checking = true
-                                    scope.launch {
-                                        try {
-                                            val result = repo.checkPronunciationVoice(file)
-                                            score = result.score ?: 0
-                                            feedback = result.feedback
-                                            weakWords = result.weakWords ?: emptyList()
-                                        } catch (_: Exception) {} finally { checking = false }
-                                    }
-                                }
-                            } else {
-                                recorder.startRecording()
-                                isRecording = true
-                                score = 0; feedback = null; weakWords = emptyList()
-                            }
-                        },
-                        modifier = Modifier.size(72.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(Icons.Default.Mic, if (isRecording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice), modifier = Modifier.size(36.dp))
-                    }
-                    Text(if (isRecording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
 // ---- Word Game ----
 
 @Composable
@@ -1006,10 +862,15 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    // Voice recorder for voice-to-text mode
-    val recorder = remember { ru.neriva.app.audio.AudioRecorder(context) }
-    var recording by remember { mutableStateOf(false) }
+    var voiceProfile by rememberVoiceProfile(mode == "voice")
     var voiceFile by remember { mutableStateOf<java.io.File?>(null) }
+    val microphone = ru.neriva.app.ui.components.rememberMicrophone({ error = context.getString(it) }) { file ->
+        voiceFile?.delete()
+        voiceFile = file
+        error = null
+    }
+    val recording = microphone.recording
+    DisposableEffect(Unit) { onDispose { voiceFile?.delete() } }
 
     // Image picker for image-translate mode
     var imageUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -1041,8 +902,11 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                     }
                     "voice" -> {
                         val f = voiceFile ?: throw IllegalStateException(ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice))
-                        val r = repo.voiceToTextFile(f, targetLanguage = targetLang)
-                        result = r.translation ?: r.result ?: r.sourceText
+                        val r = repo.voiceToTextFile(f)
+                        voiceProfile = r.user ?: voiceProfile
+                        result = listOfNotNull(r.transcript, r.translation).filter { it.isNotBlank() }
+                            .distinct().joinToString("\n\n").ifBlank { r.result.orEmpty() }
+                        f.delete()
                         voiceFile = null
                     }
                     "image" -> {
@@ -1066,6 +930,7 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                 listOf("translator" to ru.neriva.app.NERIVAApp.instance.getString(R.string.text_translator), "voice" to ru.neriva.app.NERIVAApp.instance.getString(R.string.voices_today), "image" to ru.neriva.app.NERIVAApp.instance.getString(R.string.photo_translation)).forEach { (m, label) ->
                     FilterChip(
                         selected = mode == m,
+                        enabled = !recording && !loading,
                         onClick = { mode = m; result = null; error = null },
                         label = { Text(label) },
                         modifier = Modifier.weight(1f),
@@ -1090,20 +955,15 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                     )
                 }
                 "voice" -> {
+                    VoiceAllowance(voiceProfile)
                     Text(
-                        if (recording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else (voiceFile?.let { "Voice ready (${it.name})" } ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.tutor_voice_hint)),
+                        if (recording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else (voiceFile?.let { stringResource(R.string.speech_ready) } ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.tutor_voice_hint)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(
-                        onClick = {
-                            if (recording) {
-                                try { voiceFile = recorder.stopRecording() } catch (_: Exception) {}
-                                recording = false
-                            } else {
-                                try { recorder.startRecording(); recording = true } catch (_: Exception) {}
-                            }
-                        },
+                        onClick = microphone.toggle,
+                        enabled = recording || (!loading && voiceProfile?.canRecord != false),
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
                     ) {
@@ -1128,8 +988,7 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                 }
             }
 
-            // Target language selector
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (mode != "voice") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.target_language), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 var langExpanded by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded = langExpanded, onExpandedChange = { langExpanded = it }) {
@@ -1152,7 +1011,7 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                 onClick = { submit() },
                 enabled = when (mode) {
                     "translator" -> !loading && input.isNotBlank()
-                    "voice" -> !loading && voiceFile != null
+                    "voice" -> !loading && !recording && voiceFile != null && voiceProfile?.canRecord != false
                     else -> !loading && imageUri != null
                 },
                 modifier = Modifier.fillMaxWidth(),

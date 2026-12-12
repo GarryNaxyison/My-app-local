@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.audio.AudioPlayer
-import ru.neriva.app.audio.AudioRecorder
+import ru.neriva.app.ui.components.rememberMicrophone
 import ru.neriva.app.data.repo.PracticeRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,6 +36,7 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    var voiceProfile by rememberVoiceProfile()
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
@@ -78,6 +79,7 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
                 if (loading) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator(modifier = Modifier.size(24.dp)) } }
                 error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
             }
+            VoiceAllowance(voiceProfile)
             Row(
                 modifier = Modifier.fillMaxWidth().imePadding().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -89,35 +91,30 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
                     maxLines = 4
                 )
                 Spacer(Modifier.width(8.dp))
-                // Voice recording button
-                val recorder = remember { AudioRecorder(app) }
-                var isRecording by remember { mutableStateOf(false) }
-                FilledIconButton(
-                    enabled = !loading,
-                    onClick = {
-                        if (isRecording) {
-                            val file = recorder.stopRecording()
-                            isRecording = false
-                            if (file != null) {
-                                messages = messages + ("user" to ru.neriva.app.NERIVAApp.instance.getString(R.string.voice_message))
-                                scope.launch {
-                                    loading = true; error = null
-                                    try {
-                                        val resp = repo.sendVoice(file)
-                                        val reply = resp.message ?: "…"
-                                        messages = messages + ("ai" to reply)
-                                        resp.audioUrl?.let { url ->
-                                            AudioPlayer.playUrl(url)
-                                        }
-                                    } catch (e: Exception) { error = e.message }
-                                    finally { loading = false }
-                                }
-                            }
-                        } else {
-                            recorder.startRecording()
-                            isRecording = true
+                val microphone = rememberMicrophone({ error = app.getString(it) }) { file ->
+                    messages = messages + ("user" to app.getString(R.string.voice_message))
+                    scope.launch {
+                        loading = true
+                        error = null
+                        try {
+                            val resp = repo.sendVoice(file)
+                            voiceProfile = resp.user ?: voiceProfile
+                            messages = messages + ("ai" to (resp.message ?: "…"))
+                            resp.audioUrl?.let { AudioPlayer.playUrl(it) }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            error = app.getString(R.string.request_failed)
+                        } finally {
+                            file.delete()
+                            loading = false
                         }
-                    },
+                    }
+                }
+                val isRecording = microphone.recording
+                FilledIconButton(
+                    enabled = isRecording || (!loading && voiceProfile?.canRecord != false),
+                    onClick = microphone.toggle,
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )

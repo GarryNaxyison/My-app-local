@@ -910,4 +910,21 @@
     <string name="scene_load_error">Не удалось открыть сцену.</string>
     <string name="scene_send_error">Не удалось отправить ответ. Попробуйте ещё раз.</string>
     <string name="scene_limit">Дневной лимит практики исчерпан.</string>
+    <string name="speech_record_failed">Не удалось записать звук. Проверьте микрофон и попробуйте ещё раз.</string>
+    <string name="speech_too_long">Достигнут лимит размера записи. Попробуйте более короткую фразу.</string>
+    <string name="speech_permission">Для записи разрешите доступ к микрофону в настройках приложения.</string>
+    <string name="speech_ready">Запись готова</string>
+    <string name="speech_premium">Для проверки голоса нужен Premium.</string>
+    <string name="speech_limit">Дневной лимит исчерпан. Попробуйте завтра.</string>
+    <string name="speech_play_failed">Не удалось включить образец. Попробуйте ещё раз.</string>
+    <string name="speech_stop_sample">Остановить образец</string>
+    <string name="speech_remaining">Осталось голосовых попыток сегодня · %1$d</string>
+    <string name="speech_submit">Остановить и проверить</string>
+    <string name="speech_unclear">Не удалось уверенно разобрать речь. Поднесите микрофон ближе и повторите запись.</string>
+    <string name="speech_full_phrase">Вернуться к полной фразе</string>
+    <string name="speech_delta">Изменение с прошлой попытки · %1$+d</string>
+    <string name="speech_heard">Распознано · %1$s</string>
+    <string name="speech_expected">Нужный звук · %1$s</string>
+    <string name="speech_repeat_word">Отработать «%1$s»</string>
+    <string name="speech_sample_cost">Прослушивание образца расходует одну голосовую попытку.</string>
 </resources>

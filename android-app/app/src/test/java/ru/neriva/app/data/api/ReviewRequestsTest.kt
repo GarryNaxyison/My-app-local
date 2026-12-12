@@ -23,6 +23,8 @@ class ReviewRequestsTest {
         request.body?.writeTo(buffer)
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
         val response = when (request.url.encodedPath) {
+            "/api/pronunciation/start", "/api/shadowing/start",
+            "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
             "/api/progress" -> """{"user":{"xp":127}}"""
             "/api/mistakes/transfer" -> """{"completed_last_7_days":4}"""
             else -> "{}"
@@ -37,6 +39,43 @@ class ReviewRequestsTest {
     private val api = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
         .addConverterFactory(wireJson.asConverterFactory(jsonType))
         .build().create(NerivaApi::class.java)
+
+    @Test fun voiceToolShowsTranscriptAndTranslation() {
+        val response = Json.decodeFromString<VoiceTextResponse>(
+            """{"transcript":"Hi","translation":"Hello","user":{"voice_today":3,"voice_limit":4}}"""
+        )
+        assertEquals("Hi", response.transcript)
+        assertEquals("Hello", response.translation)
+        assertEquals(1, response.user?.remaining)
+    }
+
+    @Test fun newPhrasesAndModelAudioUseServerFields() = runBlocking {
+        val repo = ru.neriva.app.data.repo.PracticeRepository(api)
+        assertEquals("Read this", repo.startSpeech("Last phrase", false).target)
+        assertEquals("Read this", repo.startSpeech("Last phrase", true).target)
+        api.speechSample(mapOf("text" to "this", "target_language" to "en")).close()
+        assertEquals(listOf(
+            """POST /api/pronunciation/start {"previous":"Last phrase"}""",
+            """POST /api/shadowing/start {"previous":"Last phrase"}""",
+            """POST /api/tools/translator-speech {"text":"this","target_language":"en"}""",
+        ), requests)
+    }
+
+    @Test fun voiceRequestsIncludeTargetAndBinaryAudio() = runBlocking {
+        val repo = ru.neriva.app.data.repo.PracticeRepository(api)
+        val file = java.io.File.createTempFile("example", ".wav")
+        try {
+            file.writeText("RIFFdata")
+            repo.checkSpeech(file, "Read this", false)
+            repo.checkSpeech(file, "Read this", true)
+            assertEquals(2, requests.size)
+            for (body in requests) {
+                org.junit.Assert.assertTrue(body.contains("name=\"target\"") && body.contains("Read this"))
+                org.junit.Assert.assertTrue(body.contains("name=\"voice\"") && body.contains("RIFFdata"))
+                org.junit.Assert.assertFalse(body.contains("name=\"text\""))
+            }
+        } finally { file.delete() }
+    }
 
     @Test fun rotationRestoresSessionInsteadOfRestartingReview() = runBlocking {
         val repo = TutorRepository(api)

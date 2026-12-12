@@ -913,4 +913,21 @@
     <string name="scene_load_error">Could not load the scene.</string>
     <string name="scene_send_error">Could not send your reply. Try again.</string>
     <string name="scene_limit">Daily practice limit reached.</string>
+    <string name="speech_record_failed">Could not record audio. Check your microphone and try again.</string>
+    <string name="speech_too_long">Recording stopped at the file size limit. Try a shorter phrase.</string>
+    <string name="speech_permission">Allow microphone access in the app settings to record your voice.</string>
+    <string name="speech_ready">Recording ready</string>
+    <string name="speech_premium">Voice checks require Premium.</string>
+    <string name="speech_limit">Daily limit reached. Try again tomorrow.</string>
+    <string name="speech_play_failed">Could not play the example. Try again.</string>
+    <string name="speech_stop_sample">Stop playback</string>
+    <string name="speech_remaining">Voice attempts left today · %1$d</string>
+    <string name="speech_submit">Stop and check</string>
+    <string name="speech_unclear">We could not hear that clearly. Move closer to the microphone and record again.</string>
+    <string name="speech_full_phrase">Return to the full phrase</string>
+    <string name="speech_delta">Change since your previous attempt · %1$+d</string>
+    <string name="speech_heard">Heard · %1$s</string>
+    <string name="speech_expected">Target sound · %1$s</string>
+    <string name="speech_repeat_word">Practise “%1$s”</string>
+    <string name="speech_sample_cost">Playing the example uses one voice attempt.</string>
 </resources>

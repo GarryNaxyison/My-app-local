@@ -89,34 +89,25 @@ interface NerivaApi {
         @Part("session_id") sessionId: okhttp3.RequestBody? = null,
     ): PracticeMessage
 
-    // Shadowing
+    @GET("api/progress")
+    suspend fun speechBudget(): SpeechBudget
+
     @POST("api/shadowing/start")
-    suspend fun shadowingStart(): ShadowingResponse
-
-    @POST("api/shadowing/answer")
-    suspend fun shadowingAnswer(@Body body: AnswerRequest): ShadowingResponse
+    suspend fun shadowingStart(@Body body: Map<String, String>): SpeechAttempt
 
     @Multipart
     @POST("api/shadowing/answer")
-    suspend fun shadowingAnswerVoice(
-        @Part voice: okhttp3.MultipartBody.Part,
-        @Part("target") target: okhttp3.RequestBody? = null,
-        @Part("text") text: okhttp3.RequestBody? = null,
-    ): ShadowingResponse
+    suspend fun shadowingAnswerVoice(@Part voice: okhttp3.MultipartBody.Part, @Part("target") target: okhttp3.RequestBody): SpeechAttempt
 
-    // Pronunciation
     @POST("api/pronunciation/start")
-    suspend fun pronunciationStart(): PronunciationResponse
-
-    @POST("api/pronunciation/check")
-    suspend fun pronunciationCheck(@Body body: PronunciationCheckRequest): PronunciationCheckResponse
+    suspend fun pronunciationStart(@Body body: Map<String, String>): SpeechAttempt
 
     @Multipart
     @POST("api/pronunciation/check")
-    suspend fun pronunciationCheckVoice(
-        @Part voice: okhttp3.MultipartBody.Part,
-        @Part("session_id") sessionId: okhttp3.RequestBody? = null,
-    ): PronunciationCheckResponse
+    suspend fun pronunciationCheckVoice(@Part voice: okhttp3.MultipartBody.Part, @Part("target") target: okhttp3.RequestBody): SpeechAttempt
+
+    @POST("api/tools/translator-speech")
+    suspend fun speechSample(@Body body: Map<String, String>): okhttp3.ResponseBody
 
     // Words
     @POST("api/words/next")
@@ -182,18 +173,9 @@ interface NerivaApi {
     @POST("api/tools/translator")
     suspend fun translate(@Body body: TranslateRequest): TranslatorResult
 
-    @POST("api/tools/translator-speech")
-    suspend fun translateSpeech(@Body body: TranslateRequest): TranslatorResult
-
-    @POST("api/tools/voice-text")
-    suspend fun voiceToText(@Body body: VoiceTextRequest): VoiceTextResponse
-
     @Multipart
     @POST("api/tools/voice-text")
-    suspend fun voiceToTextMultipart(
-        @Part voice: okhttp3.MultipartBody.Part,
-        @Part("language") language: okhttp3.RequestBody? = null,
-    ): TranslatorResult
+    suspend fun voiceToTextMultipart(@Part voice: okhttp3.MultipartBody.Part): VoiceTextResponse
 
     @Multipart
     @POST("api/tools/image-translate")
@@ -322,22 +304,10 @@ data class PracticeRequest(
 )
 
 @kotlinx.serialization.Serializable
-data class PronunciationCheckRequest(
-    @kotlinx.serialization.SerialName("session_id") val sessionId: String? = null,
-    val audio: String? = null,
-)
-
-@kotlinx.serialization.Serializable
 data class TranslateRequest(
     val text: String,
     @kotlinx.serialization.SerialName("source_language") val sourceLanguage: String? = null,
     @kotlinx.serialization.SerialName("target_language") val targetLanguage: String? = null,
-)
-
-@kotlinx.serialization.Serializable
-data class VoiceTextRequest(
-    val text: String,
-    @kotlinx.serialization.SerialName("source_language") val sourceLanguage: String? = null,
 )
 
 @kotlinx.serialization.Serializable
@@ -401,31 +371,10 @@ data class LessonResponse(
 
 @kotlinx.serialization.Serializable
 data class PracticeMessage(
+    val user: SpeechProfile? = null,
     @kotlinx.serialization.SerialName("reply") val message: String? = null,
     val correction: String? = null,
     @kotlinx.serialization.SerialName("audio_url") val audioUrl: String? = null,
-    val xp: Int? = null,
-)
-
-@kotlinx.serialization.Serializable
-data class ShadowingResponse(
-    val text: String? = null,
-    @kotlinx.serialization.SerialName("audio_url") val audioUrl: String? = null,
-    val xp: Int? = null,
-)
-
-@kotlinx.serialization.Serializable
-data class PronunciationResponse(
-    val text: String? = null,
-    @kotlinx.serialization.SerialName("audio_url") val audioUrl: String? = null,
-    val xp: Int? = null,
-)
-
-@kotlinx.serialization.Serializable
-data class PronunciationCheckResponse(
-    val score: Int? = null,
-    val feedback: String? = null,
-    @kotlinx.serialization.SerialName("weak_words") val weakWords: List<String>? = null,
     val xp: Int? = null,
 )
 
@@ -486,7 +435,9 @@ data class MistakePracticeResponse(
 
 @kotlinx.serialization.Serializable
 data class VoiceTextResponse(
-    val text: String? = null,
+    val user: SpeechProfile? = null,
+    val transcript: String? = null,
+    val result: String? = null,
     val translation: String? = null,
 )
 
