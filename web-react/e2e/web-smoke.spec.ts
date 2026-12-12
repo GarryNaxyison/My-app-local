@@ -2700,24 +2700,50 @@ test("guest lesson works before login", async ({page}) => {
   await expect(lesson).toHaveCount(0);
 });
 
-test("owner overview is private and refreshes", async ({ page }) => {
+test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await page.goto("/app/?view=settings");
   await expect(page.locator(".settings-grid-v2")).toBeVisible();
   await expect(page.getByText("Панель владельца")).toHaveCount(0);
   const owner = { ...sessionPayload, user: { ...sessionPayload.user, is_owner: true } };
   testSessionPayloadOverride = owner;
   let calls = 0;
-  await page.route("**/api/owner/overview", route => route.fulfill({ json: {
-    accounts: 123 + calls++, premium: 8, active: 15, profiles: 208,
-    days: Array.from({length: 7}, (_, i) => ({ date: "2026-12-0" + (i+1), new: i, events: i*4 })),
-  } }));
+  await page.route("**/api/owner/overview**", route => {
+    const length = Number(new URL(route.request().url()).searchParams.get("days") || 7);
+    return route.fulfill({ json: {
+      accounts: 123 + calls++, premium: 8, active: 15, profiles: 208,
+      tracking_since: "2026-12-01T11:00:00Z",
+      retention: { d1: 1, d1_base: 4, d7: 0, d7_base: 0 },
+      days: Array.from({length}, (_, i) => ({
+        date: "2026-12-" + String(i+1).padStart(2,"0"), new: i, events: i*4, active: i,
+        payments: 1, rub_kopecks: 12345, stars: 0, ai_calls: 2, ai_priced: 1, ai_credits: 0.000001,
+      })),
+    } });
+  });
   await page.reload();
   await page.getByText("Панель владельца").click();
   const panel = page.locator(".owner-overview");
   await expect(panel).toContainText("123");
   await panel.getByRole("button", {name:"Обновить"}).click();
   await expect(panel).toContainText("124");
+  await panel.getByText("По дням", {exact:true}).click();
   await expect(panel.locator("tbody tr")).toHaveCount(7);
+  await expect(panel).toContainText("864,15");
+  await expect(panel).toContainText("25");
+  await expect(panel).toContainText("Нет данных");
+  await expect(panel).toContainText("7 из 14");
+  await panel.getByText("По дням", {exact:true}).click();
+  await panel.screenshot({ path: testInfo.outputPath("owner-panel.png"), animations: "disabled", scale: "css" });
+  await panel.getByRole("button", {name:"30 дней"}).click();
+  await expect(panel.locator("tbody tr")).toHaveCount(30);
+  await panel.getByRole("button", {name:"Участники"}).click();
+  await expect(panel.getByRole("img")).toHaveAccessibleName(/Участники/);
+  await panel.getByRole("button", {name:"Кредиты AI"}).click();
+  await panel.getByText("По дням", {exact:true}).click();
+  await expect(panel.locator("tbody tr").first()).toContainText("0,000001");
+  await page.route("**/api/owner/overview**", route => route.fulfill({ status: 403, json: {} }));
+  await panel.getByRole("button", {name:"Обновить"}).click();
+  await expect(panel.getByRole("status")).toContainText("Не удалось");
+  await expect(panel.locator("table")).toHaveCount(0);
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
 });
 

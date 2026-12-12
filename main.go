@@ -55,6 +55,7 @@ func main() {
 			httpClient,
 		),
 	}
+	bot.openrouter.metrics, _ = store.(*sqliteStore)
 	if cfg.yooKassaEnabled() {
 		bot.yookassa = newYooKassaClient(cfg.YooKassaShopID, cfg.YooKassaSecretKey, httpClient)
 	}

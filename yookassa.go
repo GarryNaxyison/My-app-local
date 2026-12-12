@@ -23,6 +23,7 @@ type yooKassaPaymentOptions struct {
 }
 
 type yooKassaPayment struct {
+	Test         bool                   `json:"test"`
 	ID           string                 `json:"id"`
 	Status       string                 `json:"status"`
 	Paid         bool                   `json:"paid"`

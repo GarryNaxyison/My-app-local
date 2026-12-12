@@ -364,10 +364,25 @@ func (s *sqliteStore) init() error {
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			update_offset INTEGER NOT NULL DEFAULT 0
 		)`,
+		`CREATE TABLE IF NOT EXISTS owner_payments (
+            receipt BLOB PRIMARY KEY,
+            day TEXT NOT NULL,
+            currency TEXT NOT NULL CHECK(currency IN ('RUB','XTR')),
+            amount INTEGER NOT NULL CHECK(amount > 0)
+        )`,
+		`CREATE INDEX IF NOT EXISTS owner_payment_day ON owner_payments(day)`,
+		`CREATE TABLE IF NOT EXISTS owner_ai_daily (
+            day TEXT PRIMARY KEY,
+            calls INTEGER NOT NULL,
+            priced INTEGER NOT NULL,
+            credits REAL NOT NULL
+        )`,
+		`CREATE INDEX IF NOT EXISTS owner_events_by_user_time ON learning_events(telegram_id,created_at)`,
 		`CREATE TABLE IF NOT EXISTS app_migrations (
 			migration_id TEXT PRIMARY KEY,
 			applied_at TEXT NOT NULL
 		)`,
+		`INSERT OR IGNORE INTO app_migrations VALUES('owner_metrics_v1',strftime('%Y-%m-%dT%H:%M:%SZ','now'))`,
 	}
 	for _, stmt := range statements {
 		if _, err := s.db.Exec(stmt); err != nil {

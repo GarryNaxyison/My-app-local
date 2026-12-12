@@ -14,6 +14,7 @@ import (
 )
 
 type openRouterClient struct {
+	metrics *sqliteStore
 	apiKey  string
 	model   string
 	appURL  string
@@ -105,6 +106,7 @@ func (c *openRouterClient) completeWithModel(ctx context.Context, model string, 
 	defer resp.Body.Close()
 
 	var decoded struct {
+		Usage   *routerUsage `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -125,6 +127,7 @@ func (c *openRouterClient) completeWithModel(ctx context.Context, model string, 
 	if decodeErr != nil {
 		return "", decodeErr
 	}
+	c.recordUsage(decoded.Usage)
 	if len(decoded.Choices) == 0 || decoded.Choices[0].Message.Content == "" {
 		return "", fmt.Errorf("openrouter returned an empty response")
 	}
@@ -188,6 +191,7 @@ func (c *openRouterClient) completeAudioWithModel(ctx context.Context, model str
 	defer resp.Body.Close()
 
 	var decoded struct {
+		Usage   *routerUsage `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -206,6 +210,7 @@ func (c *openRouterClient) completeAudioWithModel(ctx context.Context, model str
 		}
 		return "", fmt.Errorf("openrouter audio: status %d", resp.StatusCode)
 	}
+	c.recordUsage(decoded.Usage)
 	if len(decoded.Choices) == 0 || strings.TrimSpace(decoded.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("openrouter audio returned an empty response")
 	}
@@ -267,6 +272,7 @@ func (c *openRouterClient) translateImageText(ctx context.Context, imageBytes []
 	defer resp.Body.Close()
 
 	var decoded struct {
+		Usage   *routerUsage `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -285,6 +291,7 @@ func (c *openRouterClient) translateImageText(ctx context.Context, imageBytes []
 		}
 		return "", fmt.Errorf("openrouter vision: status %d", resp.StatusCode)
 	}
+	c.recordUsage(decoded.Usage)
 	if len(decoded.Choices) == 0 || strings.TrimSpace(decoded.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("openrouter vision returned an empty response")
 	}
@@ -352,6 +359,7 @@ func (c *openRouterClient) describePracticeImage(ctx context.Context, imageBytes
 	defer resp.Body.Close()
 
 	var decoded struct {
+		Usage   *routerUsage `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -370,6 +378,7 @@ func (c *openRouterClient) describePracticeImage(ctx context.Context, imageBytes
 		}
 		return "", fmt.Errorf("openrouter practice vision: status %d", resp.StatusCode)
 	}
+	c.recordUsage(decoded.Usage)
 	if len(decoded.Choices) == 0 || strings.TrimSpace(decoded.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("openrouter practice vision returned an empty response")
 	}
@@ -438,6 +447,7 @@ func (c *openRouterClient) translateImageForToolWithModel(ctx context.Context, m
 	defer resp.Body.Close()
 
 	var decoded struct {
+		Usage   *routerUsage `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -456,6 +466,7 @@ func (c *openRouterClient) translateImageForToolWithModel(ctx context.Context, m
 		}
 		return translationToolResult{}, fmt.Errorf("openrouter translator vision: status %d", resp.StatusCode)
 	}
+	c.recordUsage(decoded.Usage)
 	if len(decoded.Choices) == 0 || strings.TrimSpace(decoded.Choices[0].Message.Content) == "" {
 		return translationToolResult{}, fmt.Errorf("openrouter translator vision returned an empty response")
 	}
@@ -565,6 +576,7 @@ func (c *openRouterClient) synthesizeSpeech(ctx context.Context, model string, v
 		}
 		return nil, fmt.Errorf("openrouter tts: status %d", resp.StatusCode)
 	}
+	c.recordUsage(nil) // Binary speech responses do not include a usage object.
 	if len(respBody) == 0 {
 		return nil, fmt.Errorf("openrouter tts returned empty audio")
 	}
@@ -710,14 +722,12 @@ func (c *openRouterClient) transcribeAudioWithSTTEndpointDetailed(ctx context.Co
 	defer resp.Body.Close()
 
 	var decoded struct {
-		Text     string `json:"text"`
+		Usage    *routerUsage `json:"usage"`
+		Text     string       `json:"text"`
 		LogProbs []struct {
 			Token   string  `json:"token"`
 			LogProb float64 `json:"logprob"`
 		} `json:"logprobs"`
-		Usage *struct {
-			Seconds float64 `json:"seconds"`
-		} `json:"usage"`
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
@@ -743,6 +753,7 @@ func (c *openRouterClient) transcribeAudioWithSTTEndpointDetailed(ctx context.Co
 		tokens = append(tokens, transcriptionToken{Token: item.Token, LogProb: item.LogProb})
 	}
 	var seconds float64
+	c.recordUsage(decoded.Usage)
 	if decoded.Usage != nil {
 		seconds = decoded.Usage.Seconds
 	}
@@ -804,6 +815,7 @@ func (c *openRouterClient) transcribeAudioWithChatDetailed(ctx context.Context, 
 	defer resp.Body.Close()
 
 	var decoded struct {
+		Usage   *routerUsage `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -822,6 +834,7 @@ func (c *openRouterClient) transcribeAudioWithChatDetailed(ctx context.Context, 
 		}
 		return audioTranscription{}, fmt.Errorf("openrouter stt: status %d", resp.StatusCode)
 	}
+	c.recordUsage(decoded.Usage)
 	if len(decoded.Choices) == 0 || decoded.Choices[0].Message.Content == "" {
 		return audioTranscription{}, fmt.Errorf("openrouter stt returned an empty response")
 	}

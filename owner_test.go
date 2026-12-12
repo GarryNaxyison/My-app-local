@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,4 +52,60 @@ func TestOwnerOverview(t *testing.T) {
 	}
 	cookie.Value += "x"
 	check(401)
+}
+
+func TestOwnerMetrics(t *testing.T) {
+	api, s, cookie := newTestWebAPI(t)
+	api.cfg.OwnerID = "-42"
+	const path = "/api/owner/overview?days="
+	if status, _ := requestJSONRaw(t, api, cookie, "GET", path+"365", nil); status != 400 {
+		t.Fatal(status)
+	}
+	now := time.Now().UTC()
+	for id, offsets := range map[int][]int{1: {-12, -11, -5, -5}, 2: {-9, -7}, 3: {-7, 0}, 4: {-1, 0}, 5: {-36, -6}} {
+		for i, d := range offsets {
+			if _, err := s.db.Exec("INSERT INTO learning_events(telegram_id,event_id,stage,format,elapsed_ms,created_at) VALUES(?,?,'lesson_started','text',0,?)", id, i, formatDBTime(now.AddDate(0, 0, d))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := 0; i < 2; i++ {
+		recordOwnerPayment(s, "RUB", "invoice", 12345)
+	}
+	recordOwnerPayment(s, "XTR", "invoice", 14)
+	recordOwnerPayment(s, "RUB", "", 2)
+	recordOwnerPayment(s, "XTR", "bad", -1)
+	for _, usage := range []string{`{"cost":0.01234567}`, `{"cost":0}`, `{}`, `{"cost":null}`} {
+		client := newOpenRouterClient("test", "test", "", "", &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"ok"}}],"usage":` + usage + `}`))}, nil
+		})})
+		client.metrics = s
+		if _, err := client.complete(context.Background(), nil, 0.1, 80); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, data := requestJSONRaw(t, api, cookie, "GET", path+"30", nil)
+	if status != 200 {
+		t.Fatal(data)
+	}
+	days := data["days"].([]any)
+	if len(days) != 30 {
+		t.Fatal(len(days))
+	}
+	today := days[29].(map[string]any)
+	if today["rub_kopecks"] != 12345.0 || today["stars"] != 14.0 || today["payments"] != 2.0 || today["active"] != 2.0 || today["ai_calls"] != 4.0 || today["ai_priced"] != 2.0 || today["ai_credits"] != 0.01234567 {
+		t.Fatal(today)
+	}
+	retention := data["retention"].(map[string]any)
+	if retention["d1_base"] != 3.0 || retention["d1"] != 1.0 || retention["d7_base"] != 3.0 || retention["d7"] != 1.0 {
+		t.Fatal(retention)
+	}
+	_, week := requestJSONRaw(t, api, cookie, "GET", path+"7", nil)
+	weekly := week["retention"].(map[string]any)
+	if weekly["d7_base"] != 2.0 || weekly["d7"] != 1.0 {
+		t.Fatal(weekly)
+	}
+	if data["tracking_since"] == "" {
+		t.Fatal("missing tracking date")
+	}
 }
