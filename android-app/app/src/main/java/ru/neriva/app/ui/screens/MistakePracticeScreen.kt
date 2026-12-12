@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -31,19 +32,23 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
     var context by remember { mutableStateOf<String?>(null) }
     var answer by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var done by remember { mutableStateOf(false) }
-    var xp by remember { mutableIntStateOf(0) }
+    var done by rememberSaveable { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(!done) }
+    var xp by rememberSaveable { mutableIntStateOf(0) }
+    var selectedId by rememberSaveable { mutableStateOf(reviewId) }
+    var transfer by rememberSaveable { mutableStateOf<TransferTask?>(null) }
 
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
+        if (done) return@LaunchedEffect
         failed = false
         loading = true
         try {
-            val r = repo.startPractice(reviewId)
+            val r = repo.startPractice(selectedId)
             if (r.empty) { done = true } else {
                 word = requireNotNull(r.mistake?.word)
+                selectedId = selectedId ?: r.mistake.reviewId?.takeIf { it.isNotBlank() }
                 context = r.mistake.explanation
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -69,6 +74,13 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
             if (done) {
                 Text(stringResource(R.string.done), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (xp > 0) Text("+$xp XP", color = MaterialTheme.colorScheme.primary)
+                val task = transfer
+                val id = selectedId
+                if (task != null && id != null) {
+                    TransferExercise(task, id, repo) { navController.popBackStack() }
+                } else {
+                    TextButton(onClick = { navController.popBackStack() }) { Text(stringResource(R.string.transfer_back)) }
+                }
                 return@Column
             }
             word?.let {
@@ -93,9 +105,11 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
                         loading = true
                         failed = false
                         try {
-                            val r = repo.answerPractice(answer.trim(), reviewId)
+                            val r = repo.answerPractice(answer.trim(), selectedId)
                             if (r.correct || r.empty) {
                                 xp = r.xp ?: 0
+                                transfer = r.transferTask()
+                                selectedId = r.mistake?.reviewId ?: selectedId
                                 done = true
                             } else {
                                 correction = r.mistake?.correction
@@ -111,4 +125,64 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, 
             ) { Text(stringResource(R.string.send)) }
         }
     }
+}
+
+@Composable
+private fun TransferExercise(task: TransferTask, id: String, repo: MistakesRepository, close: () -> Unit) {
+    var input by rememberSaveable { mutableStateOf("") }
+    var tried by rememberSaveable { mutableStateOf(false) }
+    var showHint by rememberSaveable { mutableStateOf(false) }
+    var showExample by rememberSaveable { mutableStateOf(false) }
+    var solved by rememberSaveable { mutableStateOf(false) }
+    var recent by rememberSaveable { mutableStateOf<Int?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    var saveFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(id, solved, retry) {
+        if (!solved || recent != null) return@LaunchedEffect
+        saveFailed = false
+        try {
+            recent = repo.finishTransfer(id).recent
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            saveFailed = true
+        }
+    }
+
+    HorizontalDivider()
+    Text(stringResource(R.string.transfer_title), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(task.prompt))
+    if (solved) {
+        Text(input.trim(), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.transfer_success), color = MaterialTheme.colorScheme.primary)
+        when {
+            saveFailed -> {
+                Text(stringResource(R.string.transfer_error), color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
+            }
+            recent != null -> Text(stringResource(R.string.transfer_recent, requireNotNull(recent)))
+            else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    } else {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it; tried = false },
+            label = { Text(stringResource(R.string.type_answer)) },
+            modifier = Modifier.fillMaxWidth(),
+            isError = tried,
+        )
+        if (tried) Text(stringResource(R.string.transfer_mismatch))
+        Button(onClick = {
+            solved = task.accepts(input)
+            tried = !solved
+        }, enabled = input.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.check))
+        }
+        if (showHint || tried) Text(stringResource(task.hint))
+        else TextButton(onClick = { showHint = true }) { Text(stringResource(R.string.transfer_hint)) }
+        if (showExample) Text(task.example, style = MaterialTheme.typography.titleMedium)
+        else TextButton(onClick = { showExample = true }) { Text(stringResource(R.string.transfer_example)) }
+    }
+    TextButton(onClick = close) { Text(stringResource(if (solved) R.string.transfer_back else R.string.skip)) }
 }

@@ -67,7 +67,8 @@ class SessionRepository(private val api: NerivaApi) {
 
     suspend fun claimDailyBonus() = api.claimDailyBonus()
 
-    suspend fun getProgress() = api.getProgress()
+    suspend fun getProgress() = api.getProgress().user
+    suspend fun getTransferProgress() = api.getTransferProgress()
 
     suspend fun getLeaderboard(language: String? = null) = api.getLeaderboard(language)
 
@@ -158,6 +159,7 @@ class PracticeRepository(private val api: NerivaApi) {
 
 class MistakesRepository(private val api: NerivaApi) {
     suspend fun getAll() = api.getMistakes()
+    suspend fun finishTransfer(reviewId: String) = api.finishMistakeTransfer(mapOf("review_id" to reviewId))
     suspend fun startPractice(reviewId: String? = null) =
         api.mistakePracticeStart(if (reviewId == null) emptyMap() else mapOf("review_id" to reviewId))
     suspend fun answerPractice(answer: String, reviewId: String? = null) =

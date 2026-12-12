@@ -163,6 +163,9 @@ interface NerivaApi {
     @GET("api/mistakes")
     suspend fun getMistakes(): MistakesResponse
 
+    @POST("api/mistakes/transfer")
+    suspend fun finishMistakeTransfer(@Body body: Map<String, String>): TransferProgress
+
     @POST("api/mistakes/practice/start")
     suspend fun mistakePracticeStart(@Body body: Map<String, String>): MistakePracticeResponse
 
@@ -201,7 +204,10 @@ interface NerivaApi {
 
     // Progress
     @GET("api/progress")
-    suspend fun getProgress(): ProgressResponse
+    suspend fun getProgress(): ProgressEnvelope
+
+    @GET("api/mistakes/transfer")
+    suspend fun getTransferProgress(): TransferProgress
 
     @GET("api/leaderboard")
     suspend fun getLeaderboard(@Query("language") language: String? = null): LeaderboardResponse
@@ -458,7 +464,18 @@ data class MistakesResponse(
 )
 
 @kotlinx.serialization.Serializable
+data class TransferProgress(
+    @kotlinx.serialization.SerialName("completed_last_7_days") val recent: Int,
+)
+
+@kotlinx.serialization.Serializable
+data class PracticeUser(
+    @kotlinx.serialization.SerialName("learning_language") val language: String = "",
+)
+
+@kotlinx.serialization.Serializable
 data class MistakePracticeResponse(
+    val user: PracticeUser? = null,
     val mistake: MistakeItem? = null,
     val correct: Boolean = false,
     val message: String? = null,
@@ -473,13 +490,16 @@ data class VoiceTextResponse(
 )
 
 @kotlinx.serialization.Serializable
+data class ProgressEnvelope(val user: ProgressResponse)
+
+@kotlinx.serialization.Serializable
 data class ProgressResponse(
     @kotlinx.serialization.SerialName("lesson_count") val lessonCount: Int = 0,
     @kotlinx.serialization.SerialName("practice_count") val practiceCount: Int = 0,
     @kotlinx.serialization.SerialName("word_game_count") val wordGameCount: Int = 0,
     @kotlinx.serialization.SerialName("learned_words") val learnedWords: Int = 0,
     val mistakes: Int = 0,
-    val xp: Int = 0,
+    val xp: Int,
     @kotlinx.serialization.SerialName("xp_level") val xpLevel: Int = 0,
     @kotlinx.serialization.SerialName("xp_title") val xpTitle: String? = null,
     val streak: Int? = null,

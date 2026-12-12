@@ -264,6 +264,7 @@ data class VocabularyItem(
 
 @Serializable
 data class MistakeItem(
+    @SerialName("review_id") val reviewId: String? = null,
     val index: Int? = null,
     val word: String? = null,
     val correction: String? = null,

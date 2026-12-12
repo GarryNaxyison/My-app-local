@@ -877,4 +877,27 @@
     <string name="today_review_active">Сначала завершите текущий урок.</string>
     <string name="today_review_fix">Исправить ошибку</string>
     <string name="today_review_repeat">Повторить урок</string>
+    <string name="transfer_station">Скажите по-английски, что вчера вы дошли пешком до вокзала. Используйте walk.</string>
+    <string name="transfer_park">Скажите по-английски, что вчера вы дошли пешком до парка. Используйте walk.</string>
+    <string name="transfer_walk_hint">Поставьте walk в прошедшее время.</string>
+    <string name="transfer_reads">Скажите по-английски, что она читает книги каждый вечер.</string>
+    <string name="transfer_reads_hint">После she добавьте окончание к read.</string>
+    <string name="transfer_apple">Скажите по-английски, что вам нужно яблоко.</string>
+    <string name="transfer_umbrella">Скажите по-английски, что вам нужен зонтик.</string>
+    <string name="transfer_article_hint">Перед гласным звуком используйте an.</string>
+    <string name="transfer_outside">Скажите по-английски, что они сейчас на улице. Используйте outside.</string>
+    <string name="transfer_ready">Скажите по-английски, что вы все готовы. Начните с we.</string>
+    <string name="transfer_are_hint">После we и they используйте are.</string>
+    <string name="transfer_text">Скажите по-английски, что вчера вы не написали Лео. Используйте text.</string>
+    <string name="transfer_call">Скажите по-английски, что вчера вы не позвонили Мие. Используйте call.</string>
+    <string name="transfer_did_hint">После didn’t ставьте глагол в начальной форме.</string>
+    <string name="transfer_title">Попробуйте то же правило в новой фразе</string>
+    <string name="transfer_hint">Подсказка</string>
+    <string name="transfer_example">Показать пример</string>
+    <string name="transfer_mismatch">Попробуйте другую формулировку или откройте пример.</string>
+    <string name="transfer_success">Верно!</string>
+    <string name="transfer_recent">Дополнительные задания за 7 дней · %1$d</string>
+    <string name="transfer_error">Не удалось сохранить результат. Ваш ответ верный.</string>
+    <string name="transfer_back">Вернуться</string>
+    <string name="progress_load_failed">Не удалось загрузить статистику.</string>
 </resources>

@@ -880,4 +880,27 @@
     <string name="today_review_active">Finish the current lesson first.</string>
     <string name="today_review_fix">Fix the mistake</string>
     <string name="today_review_repeat">Review lesson</string>
+    <string name="transfer_station">Say you walked to the station yesterday. Use walk.</string>
+    <string name="transfer_park">Say you walked to the park yesterday. Use walk.</string>
+    <string name="transfer_walk_hint">Use the past tense of walk.</string>
+    <string name="transfer_reads">Say that she spends every evening reading books. Use read.</string>
+    <string name="transfer_reads_hint">Add the ending to read after she.</string>
+    <string name="transfer_apple">Say you need one apple. Use an indefinite article.</string>
+    <string name="transfer_umbrella">Say you need one umbrella. Use an indefinite article.</string>
+    <string name="transfer_article_hint">Use an before a vowel sound.</string>
+    <string name="transfer_outside">Say they are outdoors. Use outside.</string>
+    <string name="transfer_ready">Say your group is ready. Start with we.</string>
+    <string name="transfer_are_hint">Use are after we and they.</string>
+    <string name="transfer_text">Say you sent Leo no message yesterday. Use text.</string>
+    <string name="transfer_call">Say you made no call to Mia yesterday. Use call.</string>
+    <string name="transfer_did_hint">Use the base form after didn’t.</string>
+    <string name="transfer_title">Try the same rule in a new sentence</string>
+    <string name="transfer_hint">Hint</string>
+    <string name="transfer_example">Show example</string>
+    <string name="transfer_mismatch">Try another wording or see the example.</string>
+    <string name="transfer_success">Correct!</string>
+    <string name="transfer_recent">Extra exercises in the last 7 days · %1$d</string>
+    <string name="transfer_error">Could not save your progress. Your answer is correct.</string>
+    <string name="transfer_back">Go back</string>
+    <string name="progress_load_failed">Could not load your progress.</string>
 </resources>

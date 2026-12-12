@@ -22,38 +22,76 @@ import ru.neriva.app.data.api.ProgressResponse
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(navController: androidx.navigation.NavHostController) {
-    val app = NERIVAApp.instance
-    var progress by remember { mutableStateOf<ProgressResponse?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { try { progress = app.sessionRepo.getProgress() } catch (_: Exception) {} finally { loading = false } }
-
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.dashboard)) },
             navigationIcon = { IconButton(onClick = { navController.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, ru.neriva.app.NERIVAApp.instance.getString(R.string.back)) } }
         )
     }) { padding ->
-        if (loading) { Box(Modifier.padding(padding).fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }
-        else Column(Modifier.padding(padding).fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            progress?.let { p ->
-                Text(stringResource(R.string.progress_without_leaderboard), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                HorizontalDivider()
-                StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.xp_gained_label), "${p.xp}")
-                StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.level_label), "${p.xpLevel} — ${p.xpTitle ?: ""}")
-                HorizontalDivider()
-                Text(stringResource(R.string.activity), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.lessons_completed), "${p.lessonCount}")
-                StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.practices_total), "${p.practiceCount}")
-                StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.word_game), "${p.wordGameCount}")
-                StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.words_learned), "${p.learnedWords}")
-                StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.mistakes), "${p.mistakes}")
-                p.streak?.let { StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.habit_calendar), "$it") }
-                HorizontalDivider()
-                if (p.premium) {
-                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                        Text(stringResource(R.string.premium), Modifier.padding(16.dp), fontWeight = FontWeight.Bold)
-                    }
+        LearningProgressContent(padding) { p ->
+            Text(stringResource(R.string.progress_without_leaderboard), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            HorizontalDivider()
+            StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.xp_gained_label), "${p.xp}")
+            StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.level_label), "${p.xpLevel} — ${p.xpTitle ?: ""}")
+            HorizontalDivider()
+            Text(stringResource(R.string.activity), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.lessons_completed), "${p.lessonCount}")
+            StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.practices_total), "${p.practiceCount}")
+            StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.word_game), "${p.wordGameCount}")
+            StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.words_learned), "${p.learnedWords}")
+            StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.mistakes), "${p.mistakes}")
+            p.streak?.let { StatRow(ru.neriva.app.NERIVAApp.instance.getString(R.string.habit_calendar), "$it") }
+            HorizontalDivider()
+            if (p.premium) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    Text(stringResource(R.string.premium), Modifier.padding(16.dp), fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LearningProgressContent(padding: PaddingValues, content: @Composable (ProgressResponse) -> Unit) {
+    val repo = NERIVAApp.instance.sessionRepo
+    var attempt by remember { mutableIntStateOf(0) }
+    var loading by remember(attempt) { mutableStateOf(true) }
+    var progress by remember(attempt) { mutableStateOf<ProgressResponse?>(null) }
+    var recent by remember(attempt) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(attempt) {
+        try {
+            progress = repo.getProgress()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            progress = null
+        } finally {
+            loading = false
+        }
+    }
+    LaunchedEffect(attempt) {
+        try {
+            recent = repo.getTransferProgress().recent
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            recent = null
+        }
+    }
+    Column(
+        Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val current = progress
+        when {
+            loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            current == null -> {
+                Text(stringResource(R.string.progress_load_failed))
+                OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+            }
+            else -> {
+                content(current)
+                recent?.let { Text(stringResource(R.string.transfer_recent, it)) }
             }
         }
     }

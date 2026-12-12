@@ -796,25 +796,16 @@ fun LevelTestScreen(navController: androidx.navigation.NavHostController) {
 
 @Composable
 fun ProgressScreen(navController: androidx.navigation.NavHostController) {
-    val app = NERIVAApp.instance
-    var progress by remember { mutableStateOf<ProgressResponse?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { try { progress = app.sessionRepo.getProgress() } catch (_: Exception) {} finally { loading = false } }
-
     ScreenScaffold(stringResource(R.string.progress), navController) { padding ->
-        if (loading) { Box(Modifier.padding(padding).fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }
-        else Column(Modifier.padding(padding).fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            progress?.let { p ->
-                MetricCard("XP", "${p.xp}")
-                MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.level_label), "${p.xpLevel}")
-                MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.level_label), p.xpTitle ?: "-")
-                MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.lessons_total), "${p.lessonCount}")
-                MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.practice), "${p.practiceCount}")
-                MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.words_learned), "${p.learnedWords}")
-                MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.mistakes), "${p.mistakes}")
-                p.streak?.let { MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.habit_calendar), "$it") }
-                if (p.premium) MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.status), ru.neriva.app.NERIVAApp.instance.getString(R.string.premium))
-            }
+        LearningProgressContent(padding) { p ->
+            MetricCard("XP", "${p.xp}")
+            MetricCard(stringResource(R.string.level_label), listOfNotNull(p.xpLevel.toString(), p.xpTitle?.takeIf { it.isNotBlank() }).joinToString(" · "))
+            MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.lessons_total), "${p.lessonCount}")
+            MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.practice), "${p.practiceCount}")
+            MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.words_learned), "${p.learnedWords}")
+            MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.mistakes), "${p.mistakes}")
+            p.streak?.let { MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.habit_calendar), "$it") }
+            if (p.premium) MetricCard(ru.neriva.app.NERIVAApp.instance.getString(R.string.status), ru.neriva.app.NERIVAApp.instance.getString(R.string.premium))
         }
     }
 }

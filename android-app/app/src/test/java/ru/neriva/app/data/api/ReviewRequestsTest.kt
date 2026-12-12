@@ -12,6 +12,7 @@ import org.junit.Test
 import retrofit2.Retrofit
 import ru.neriva.app.data.repo.MistakesRepository
 import ru.neriva.app.data.repo.TutorRepository
+import ru.neriva.app.data.repo.SessionRepository
 
 class ReviewRequestsTest {
     private val requests = mutableListOf<String>()
@@ -21,11 +22,20 @@ class ReviewRequestsTest {
         val buffer = Buffer()
         request.body?.writeTo(buffer)
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
+        val response = when (request.url.encodedPath) {
+            "/api/progress" -> """{"user":{"xp":127}}"""
+            "/api/mistakes/transfer" -> """{"completed_last_7_days":4}"""
+            else -> "{}"
+        }
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-            .body("{}".toResponseBody(jsonType)).build()
+            .body(response.toResponseBody(jsonType)).build()
     }.build()
+    private companion object {
+        val wireJson = Json { encodeDefaults = true }
+    }
+
     private val api = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
-        .addConverterFactory(Json { encodeDefaults = true }.asConverterFactory(jsonType))
+        .addConverterFactory(wireJson.asConverterFactory(jsonType))
         .build().create(NerivaApi::class.java)
 
     @Test fun rotationRestoresSessionInsteadOfRestartingReview() = runBlocking {
@@ -36,6 +46,35 @@ class ReviewRequestsTest {
             """POST /api/ai-tutor/restart {"lesson_id":"lesson-2"}""",
             "GET /api/ai-tutor/session session_id=session-8",
         ), requests)
+    }
+
+    @Test fun readsProgressAndWeeklyCountFromSeparateEndpoints() = runBlocking {
+        val repo = SessionRepository(api)
+        assertEquals(127, repo.getProgress().xp)
+        assertEquals(4, repo.getTransferProgress().recent)
+        assertEquals(listOf("GET /api/progress ", "GET /api/mistakes/transfer "), requests)
+    }
+
+    @Test fun progressUsesNestedServerMetrics() {
+        val payload = """{"user":{"xp":127,"xp_level":3,"learned_words":8,"lesson_count":14,"premium":true}}"""
+        val progress = Json.decodeFromString<ProgressEnvelope>(payload).user
+        assertEquals(127, progress.xp)
+        assertEquals(3, progress.xpLevel)
+        assertEquals(8, progress.learnedWords)
+        assertEquals(14, progress.lessonCount)
+        assertEquals(true, progress.premium)
+        assertEquals(4, Json.decodeFromString<TransferProgress>("""{"completed_last_7_days":4}""").recent)
+    }
+
+    @Test(expected = kotlinx.serialization.SerializationException::class)
+    fun missingUserIsNotZeroProgress() {
+        Json.decodeFromString<ProgressEnvelope>("{}")
+    }
+
+    @Test fun transferSendsOnlyTheReviewId() = runBlocking {
+        val repo = MistakesRepository(api)
+        repo.finishTransfer("mistake:abc")
+        assertEquals(listOf("""POST /api/mistakes/transfer {"review_id":"mistake:abc"}"""), requests)
     }
 
     @Test fun mistakeSelectionSurvivesUntilAnswer() = runBlocking {
