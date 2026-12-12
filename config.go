@@ -46,6 +46,7 @@ type config struct {
 	YooKassaReturnURL                 string
 	YooKassaWebhookKey                string
 	WebhookListenAddr                 string
+	OwnerID                           string
 	WebAPISessionSecret               string
 	WebCORSOrigins                    []string
 	WebCookieDomain                   string
@@ -103,6 +104,7 @@ func configFromEnv() (config, error) {
 		YooKassaReturnURL:                 strings.TrimSpace(os.Getenv("YOOKASSA_RETURN_URL")),
 		YooKassaWebhookKey:                strings.TrimSpace(os.Getenv("YOOKASSA_WEBHOOK_KEY")),
 		WebhookListenAddr:                 envOrDefault("WEBHOOK_LISTEN_ADDR", ":8080"),
+		OwnerID:                           strings.TrimSpace(os.Getenv("NERIVA_OWNER_ID")),
 		WebAPISessionSecret:               strings.TrimSpace(os.Getenv("WEB_API_SESSION_SECRET")),
 		WebCORSOrigins:                    envListOrDefault("WEB_CORS_ORIGINS", []string{"https://neriva.ru", "https://www.neriva.ru", "https://api.neriva.ru", "https://poliglotai.ru", "https://www.poliglotai.ru", "https://api.poliglotai.ru", "https://poliglotai.online", "https://www.poliglotai.online", "https://api.poliglotai.online"}),
 		WebCookieDomain:                   strings.TrimSpace(os.Getenv("WEB_COOKIE_DOMAIN")),

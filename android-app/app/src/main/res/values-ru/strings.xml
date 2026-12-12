@@ -123,6 +123,13 @@
     <string name="auth_privacy_consent">Я согласен на обработку персональных данных по политике.</string>
     <string name="auth_privacy_policy">Политика обработки данных</string>
     <string name="auth_privacy_required">Примите политику обработки персональных данных, чтобы продолжить.</string>
+    <string name="challenge_browser">Пройти проверку в браузере</string>
+    <string name="challenge_wait">Ожидание ответа браузера…</string>
+    <string name="challenge_done">Проверка пройдена</string>
+    <string name="trial_open">Попробовать урок без входа</string>
+    <string name="challenge_failed">Проверка не прошла. Проверьте подключение и повторите попытку.</string>
+    <string name="check_invite">Проверьте логин и код приглашения. Чтобы продолжить без кода, сверните поле.</string>
+    <string name="auth_invite_toggle">У меня есть код приглашения</string>
     <string name="auth_referral">Реферальный код</string>
     <string name="auth_referral_placeholder">8 символов</string>
     <string name="auth_register_hint">Придумайте логин и пароль для нового аккаунта.</string>

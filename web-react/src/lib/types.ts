@@ -48,6 +48,7 @@ export type UserProfile = {
   premium?: boolean;
   premium_transfer_variant?: "control" | "offer";
   premium_until?: string;
+  is_owner?: boolean;
   referral_code?: string;
   referral_count?: number;
   referral_balance?: string;

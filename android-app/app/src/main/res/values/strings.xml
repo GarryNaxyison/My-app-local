@@ -123,6 +123,13 @@
     <string name="auth_privacy_consent">I agree to personal data processing under the policy.</string>
     <string name="auth_privacy_policy">Data processing policy</string>
     <string name="auth_privacy_required">Accept the personal data policy to continue.</string>
+    <string name="challenge_browser">Verify in browser</string>
+    <string name="challenge_wait">Waiting for browser…</string>
+    <string name="challenge_done">Verification complete</string>
+    <string name="trial_open">Try a lesson without signing in</string>
+    <string name="challenge_failed">Verification failed. Check your connection and retry.</string>
+    <string name="check_invite">Check your login and invitation code or hide the code to continue without it.</string>
+    <string name="auth_invite_toggle">I have an invitation code</string>
     <string name="auth_referral">Referral code</string>
     <string name="auth_referral_placeholder">8 characters</string>
     <string name="auth_register_hint">Choose a login and password for the new account.</string>

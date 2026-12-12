@@ -31,6 +31,7 @@ interface SignInPageProps {
   heroImageSrc?: string;
   testimonials?: Testimonial[];
   status?: React.ReactNode;
+  trial?: React.ReactNode;
   captchaSlot?: React.ReactNode;
   extraFields?: React.ReactNode;
   submitting?: boolean;
@@ -52,6 +53,7 @@ interface SignInPageProps {
     createAction: string;
     loginPrompt: string;
     loginAction: string;
+    inviteToggle: string;
     referral: string;
     referralPlaceholder: string;
     hidePassword: string;
@@ -80,6 +82,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
   status,
   captchaSlot,
   extraFields,
+  trial,
   submitting = false,
   labels = {},
   socialIcon,
@@ -91,6 +94,8 @@ export const SignInPage: React.FC<SignInPageProps> = ({
 }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const initialCode = new URLSearchParams(location.search).get("ref")?.trim() || "";
+  const [showInvite, setShowInvite] = useState(Boolean(initialCode));
   const isRegister = mode === "register";
   const hasSocialSignIn = Boolean(onGoogleSignIn);
   const isMobile = useIsMobile();
@@ -154,10 +159,15 @@ export const SignInPage: React.FC<SignInPageProps> = ({
 
               {isRegister ? (
                 <div className="animate-element animate-delay-500">
-                  <label className="text-sm font-medium text-[color:var(--muted)]">{labels.referral || "Referral code"}</label>
-                  <GlassInputWrapper>
-                    <input name="referral_code" type="text" autoComplete="off" placeholder={labels.referralPlaceholder || "Optional"} className="w-full rounded-2xl border-0 bg-transparent p-4 text-base md:text-sm focus:outline-none focus:ring-0" />
-                  </GlassInputWrapper>
+                  <button type="button" aria-expanded={showInvite} onClick={() => setShowInvite(value => !value)}
+                    className="min-h-11 text-sm font-medium text-[color:var(--text)] underline underline-offset-4">
+                    {labels.inviteToggle} {showInvite ? "−" : "+"}
+                  </button>
+                  {showInvite && <GlassInputWrapper>
+                    <input name="referral_code" type="text" defaultValue={initialCode} aria-label={labels.referral}
+                      autoComplete="off" placeholder={labels.referralPlaceholder}
+                      className="w-full rounded-2xl border-0 bg-transparent p-4 text-base md:text-sm focus-visible:ring-2" />
+                  </GlassInputWrapper>}
                 </div>
               ) : null}
 
@@ -178,6 +188,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
                 {submitting ? "..." : labels.submit || "Sign In"}
               </button>
             </form>
+            {trial}
 
             {hasSocialSignIn ? (
               <>

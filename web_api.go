@@ -56,6 +56,7 @@ var webLogo2JPG []byte
 var webGeneratedAssets embed.FS
 
 type webAPI struct {
+	mobileChallenges   mobileChallengeStore
 	cfg                config
 	bot                *bot
 	sessionSecret      []byte
@@ -167,6 +168,8 @@ func (api *webAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("/app/assets/", api.handleGeneratedAsset)
 	mux.HandleFunc("/favicon.ico", api.handleFaviconAsset)
 	mux.HandleFunc("/api/health", api.handleAPIHealth)
+	mux.HandleFunc("/api/auth/mobile-challenge", api.handleMobileChallenge)
+	mux.HandleFunc("/api/owner/overview", api.handleOwnerOverview)
 	mux.HandleFunc("/api/auth/register", api.handleAuthRegister)
 	mux.HandleFunc("/api/auth/login", api.handleAuthLogin)
 	mux.HandleFunc("/api/auth/telegram/start", api.handleAuthTelegramStart)
@@ -4712,6 +4715,7 @@ func (api *webAPI) userDTO(user userState) map[string]any {
 	dto := map[string]any{
 		"interface_language":          user.InterfaceLanguage,
 		"learning_language":           user.LearningLanguage,
+		"is_owner":                    api.isOwner(user.TelegramID),
 		"telegram_linked":             user.TelegramID > 0,
 		"telegram_account":            telegramAccount,
 		"created_at":                  createdAt,

@@ -2686,10 +2686,52 @@ test("pronunciation shows the text-to-pronounce block before the pronunciation s
   expect(targetBox!.y).toBeLessThan(summaryBox!.y);
 });
 
+test("guest lesson works before login", async ({page}) => {
+  await mockAnonymousAuth(page);
+  await page.goto("/app/login");
+  await page.getByRole("button", {name: "Try a lesson without signing in"}).click();
+  const lesson = page.getByRole("dialog").filter({hasText:"At the café"});
+  for (const answer of ["want", "please", "to go"]) {
+    await lesson.getByRole("button", {name:answer, exact:true}).click();
+    await lesson.getByRole("button", {name:"Next"}).click();
+  }
+  await expect(lesson).toContainText("2 / 3");
+  await lesson.getByRole("button", {name:"Close"}).click();
+  await expect(lesson).toHaveCount(0);
+});
+
+test("owner overview is private and refreshes", async ({ page }) => {
+  await page.goto("/app/?view=settings");
+  await expect(page.locator(".settings-grid-v2")).toBeVisible();
+  await expect(page.getByText("Панель владельца")).toHaveCount(0);
+  const owner = { ...sessionPayload, user: { ...sessionPayload.user, is_owner: true } };
+  testSessionPayloadOverride = owner;
+  let calls = 0;
+  await page.route("**/api/owner/overview", route => route.fulfill({ json: {
+    accounts: 123 + calls++, premium: 8, active: 15, profiles: 208,
+    days: Array.from({length: 7}, (_, i) => ({ date: "2026-12-0" + (i+1), new: i, events: i*4 })),
+  } }));
+  await page.reload();
+  await page.getByText("Панель владельца").click();
+  const panel = page.locator(".owner-overview");
+  await expect(panel).toContainText("123");
+  await panel.getByRole("button", {name:"Обновить"}).click();
+  await expect(panel).toContainText("124");
+  await expect(panel.locator("tbody tr")).toHaveCount(7);
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+});
+
 test("auth registration shows localized password rules", async ({ page }) => {
   await mockAnonymousAuth(page);
   await page.goto("/app/login");
   await page.locator(".sign-in-page-v2 p a").last().click();
+  const invite = page.locator('input[name="referral_code"]');
+  await expect(invite).toBeHidden();
+  const toggle = page.getByRole("button", {name: "I have an invitation code"});
+  await toggle.click();
+  await invite.fill("ABC23456");
+  await toggle.click();
+  await expect(invite).toHaveCount(0);
   await expect(page.locator(".sign-in-page-v2")).toContainText(appCopy("en", "auth_password_hint"));
   await expect(page.locator(".sign-in-page-v2")).toContainText(appCopy("en", "auth_password_confirm_hint"));
 });

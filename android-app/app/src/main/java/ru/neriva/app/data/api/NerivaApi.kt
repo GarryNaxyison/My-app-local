@@ -11,6 +11,9 @@ import ru.neriva.app.data.model.*
 interface NerivaApi {
 
     // Auth
+    @POST("api/auth/mobile-challenge")
+    suspend fun mobileChallenge(@Body body: Map<String, String>): Map<String, String>
+
     @POST("api/auth/register")
     suspend fun register(@Body body: RegisterRequest): SessionData
 

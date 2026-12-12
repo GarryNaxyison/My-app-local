@@ -134,6 +134,8 @@ import { usePlatform, usePlatformAttribute } from "./lib/platform";
 
 // Страница входа (вместе с WebGL/three.js-сценой) подгружается лениво —
 // чанк canvas (~879 KB) не попадает в первую загрузку приложения.
+import TrialLesson from "./components/TrialLesson";
+const OwnerOverview = lazy(() => import("./components/OwnerOverview"));
 const SignInPage = lazy(async () => {
   const module = await import("./components/ui/sign-in");
   return { default: module.SignInPage };
@@ -3970,7 +3972,7 @@ function AuthStandaloneView({
     const login = asText(form.get("login"), "").trim();
     const password = asText(form.get("password"), "");
     const passwordConfirm = asText(form.get("password_confirm"), "");
-    const referralCode = asText(form.get("referral_code"), new URLSearchParams(location.search).get("ref") || "").trim();
+    const referralCode = asText(form.get("referral_code"), "").trim();
     if (!login || !password) {
       setStatus({ kind: "error", text: copy("auth_fill_required", "Enter login and password.") });
       return;
@@ -4065,6 +4067,7 @@ function AuthStandaloneView({
         heroImageSrc={heroImageSrc}
         testimonials={testimonials}
         status={status ? <span className={`is-${status.kind}`}>{status.text}</span> : null}
+        trial={<TrialLesson ru={language === "ru"} />}
         captchaSlot={captchaSlot}
         extraFields={extraFields}
         submitting={busy === "auth"}
@@ -4087,6 +4090,7 @@ function AuthStandaloneView({
           loginPrompt: copy("already_have_account", "Already have an account?"),
           loginAction: copy("auth_login", "Sign in"),
           referral: copy("auth_referral", "Referral code"),
+          inviteToggle: language === "ru" ? "У меня есть код приглашения" : language === "en" ? "I have an invitation code" : copy("auth_referral", "Referral code"),
           referralPlaceholder: copy("auth_referral_placeholder", "8 characters"),
           hidePassword: copy("hide_password", "Hide password"),
           showPassword: copy("show_password", "Show password"),
@@ -8766,6 +8770,7 @@ function SettingsView({
   const telegramCodeExpiresAt = telegramRequest?.expiresAt ? prettyDate(telegramRequest.expiresAt) : "";
   return (
     <div className="settings-grid-v2">
+      {user.is_owner && <Suspense fallback={null}><OwnerOverview /></Suspense>}
       <section className="v2-panel settings-card-v2">
         <span className="eyebrow">{copy("profile", "Profile")}</span>
         <h2>{copy("learning_settings", "Learning settings")}</h2>
