@@ -9,6 +9,7 @@ import "./styles/platform.css";
 import "./styles/navigation.css";
 import "./styles/learning-workspace.css";
 import "./styles/brand.css";
+import "./styles/today.css";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

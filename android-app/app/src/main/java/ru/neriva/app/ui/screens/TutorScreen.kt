@@ -170,6 +170,8 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "") {
                 } else if (complete) {
                     TutorCompletion(current, lesson, loading, failed) { scope.launch { request(restart = true) } }
                 } else {
+                    val stage = current.nextStep?.stage?.takeIf { it.isNotBlank() } ?: current.currentStage
+                    tutorPhase(stage)?.let { TutorPhaseMeter(it) }
                     val material = lesson
                     material?.let { TutorLessonCover(it) }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -193,6 +195,31 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "") {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+internal fun tutorPhase(stage: String?): Int? = when {
+    stage == "story_intro" -> 0
+    stage == "retell" || stage?.startsWith("question_") == true -> 1
+    stage?.startsWith("word_learn_") == true -> 2
+    stage?.startsWith("word_recall_") == true -> 3
+    stage in listOf("production", "lesson_feedback", "review_schedule") -> 4
+    else -> null
+}
+
+@Composable
+private fun TutorPhaseMeter(phase: Int) {
+    val labels = listOf(R.string.tutor_step_story, R.string.tutor_step_retell, R.string.tutor_step_words,
+        R.string.tutor_step_final_check, R.string.tutor_step_writing)
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${phase + 1} / ${labels.size}  ·  ${stringResource(labels[phase])}", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            labels.indices.forEach { index ->
+                Surface(modifier = Modifier.weight(1f).height(6.dp), shape = MaterialTheme.shapes.small,
+                    color = if (index <= phase) colors.primary else colors.surfaceVariant) {}
             }
         }
     }

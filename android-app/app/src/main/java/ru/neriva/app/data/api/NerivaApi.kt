@@ -72,7 +72,7 @@ interface NerivaApi {
     suspend fun lessonStart(): LessonResponse
 
     @POST("api/lesson/answer")
-    suspend fun lessonAnswer(@Body body: AnswerRequest): LessonResponse
+    suspend fun lessonAnswer(@Body body: LessonAnswerRequest): LessonResponse
 
     // Practice
     @POST("api/practice")
@@ -82,7 +82,7 @@ interface NerivaApi {
     @POST("api/practice")
     suspend fun practiceVoice(
         @Part voice: okhttp3.MultipartBody.Part,
-        @Part("message") message: okhttp3.RequestBody? = null,
+        @Part("text") message: okhttp3.RequestBody? = null,
         @Part("session_id") sessionId: okhttp3.RequestBody? = null,
     ): PracticeMessage
 
@@ -120,7 +120,7 @@ interface NerivaApi {
     suspend fun wordsNext(): WordChallenge
 
     @POST("api/words/answer")
-    suspend fun wordsAnswer(@Body body: AnswerRequest): WordAnswerResponse
+    suspend fun wordsAnswer(@Body body: WordChoiceRequest): WordAnswerResponse
 
     @POST("api/words/report")
     suspend fun wordsReport(@Body body: WordReportRequest): OkResponse
@@ -161,10 +161,10 @@ interface NerivaApi {
     suspend fun getMistakes(): MistakesResponse
 
     @POST("api/mistakes/practice/start")
-    suspend fun mistakePracticeStart(): MistakePracticeResponse
+    suspend fun mistakePracticeStart(@Body body: Map<String, String>): MistakePracticeResponse
 
     @POST("api/mistakes/practice/answer")
-    suspend fun mistakePracticeAnswer(@Body body: AnswerRequest): MistakePracticeResponse
+    suspend fun mistakePracticeAnswer(@Body body: LessonAnswerRequest): MistakePracticeResponse
 
     @POST("api/mistakes/delete")
     suspend fun deleteMistake(@Body body: MistakeDeleteRequest): OkResponse
@@ -307,7 +307,7 @@ data class AnswerRequest(
 
 @kotlinx.serialization.Serializable
 data class PracticeRequest(
-    val message: String? = null,
+    @kotlinx.serialization.SerialName("text") val message: String? = null,
     @kotlinx.serialization.SerialName("session_id") val sessionId: String? = null,
     val action: String? = null,
 )
@@ -375,9 +375,15 @@ data class OkResponse(val ok: Boolean = true)
 data class DailyBonusResponse(val ok: Boolean = true, val xp: Int? = null)
 
 @kotlinx.serialization.Serializable
+data class WordChoiceRequest(@kotlinx.serialization.SerialName("answer_id") val answerId: String)
+
+@kotlinx.serialization.Serializable
+data class LessonAnswerRequest(val text: String)
+
+@kotlinx.serialization.Serializable
 data class LessonResponse(
-    val message: String? = null,
-    val prompt: String? = null,
+    val lesson: String? = null,
+    val feedback: String? = null,
     val instruction: String? = null,
     @kotlinx.serialization.SerialName("audio_url") val audioUrl: String? = null,
     @kotlinx.serialization.SerialName("model_url") val modelUrl: String? = null,
@@ -386,7 +392,7 @@ data class LessonResponse(
 
 @kotlinx.serialization.Serializable
 data class PracticeMessage(
-    val message: String? = null,
+    @kotlinx.serialization.SerialName("reply") val message: String? = null,
     val correction: String? = null,
     @kotlinx.serialization.SerialName("audio_url") val audioUrl: String? = null,
     val xp: Int? = null,
@@ -450,9 +456,9 @@ data class MistakesResponse(
 
 @kotlinx.serialization.Serializable
 data class MistakePracticeResponse(
-    val word: String? = null,
-    val correction: String? = null,
-    val context: String? = null,
+    val mistake: MistakeItem? = null,
+    val correct: Boolean = false,
+    val message: String? = null,
     val xp: Int? = null,
     val empty: Boolean = false,
 )

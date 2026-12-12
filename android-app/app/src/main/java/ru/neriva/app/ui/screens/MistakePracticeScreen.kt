@@ -5,6 +5,8 @@ import ru.neriva.app.R
 import androidx.compose.ui.res.stringResource
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -33,13 +35,20 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController) 
     var done by remember { mutableStateOf(false) }
     var xp by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        failed = false
+        loading = true
         try {
             val r = repo.startPractice()
             if (r.empty) { done = true } else {
-                word = r.word; correction = r.correction; context = r.context
+                word = requireNotNull(r.mistake?.word)
+                context = r.mistake.explanation
             }
-        } catch (_: Exception) {} finally { loading = false }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) { failed = true } finally { loading = false }
     }
 
     Scaffold(topBar = {
@@ -48,8 +57,15 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController) 
             navigationIcon = { IconButton(onClick = { navController.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, ru.neriva.app.NERIVAApp.instance.getString(R.string.back)) } }
         )
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (loading) { Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }; return@Column }
+            if (failed) {
+                Text(stringResource(R.string.today_check_failed), color = MaterialTheme.colorScheme.error)
+                if (word == null) {
+                    OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+                    return@Column
+                }
+            }
             if (done) {
                 Text(stringResource(R.string.done), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (xp > 0) Text("+$xp XP", color = MaterialTheme.colorScheme.primary)
@@ -65,7 +81,7 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController) 
             }
             context?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             result?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = answer, onValueChange = { answer = it },
                 label = { Text(stringResource(R.string.type_answer)) },
@@ -75,15 +91,19 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController) 
                 onClick = {
                     scope.launch {
                         loading = true
+                        failed = false
                         try {
-                            val r = repo.answerPractice(answer)
-                            if (r.empty) { done = true } else {
-                                word = r.word; correction = r.correction; context = r.context
-                                result = if (r.xp != null && r.xp > 0) "+${r.xp} XP" else ru.neriva.app.NERIVAApp.instance.getString(R.string.retry)
-                                xp += r.xp ?: 0
+                            val r = repo.answerPractice(answer.trim())
+                            if (r.correct || r.empty) {
+                                xp = r.xp ?: 0
+                                done = true
+                            } else {
+                                correction = r.mistake?.correction
+                                result = r.message ?: app.getString(R.string.retry)
                             }
-                            answer = ""
-                        } catch (_: Exception) {} finally { loading = false }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) { failed = true } finally { loading = false }
                     }
                 },
                 enabled = !loading && answer.isNotBlank() && !done,

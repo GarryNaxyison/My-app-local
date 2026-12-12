@@ -860,4 +860,16 @@
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Тёмная</string>
     <string name="settings_theme_system">Как в системе</string>
+    <string name="today_first">Первый урок</string>
+    <string name="today_practice">Практика фраз</string>
+    <string name="today_mistakes">Разбор ошибок</string>
+    <string name="today_words">Новые слова</string>
+    <string name="today_next">Следующий шаг</string>
+    <string name="today_check_failed">Не удалось проверить ответ. Попробуйте ещё раз.</string>
+    <string name="today_start_practice">Начать практику</string>
+    <string name="today_start_mistakes">Разобрать ошибки</string>
+    <string name="today_start_words">Учить слова</string>
+    <string name="today_path">План занятия</string>
+    <string name="today_search">Поиск по разделам</string>
+    <string name="today_no_match">Ничего не найдено. Измените запрос.</string>
 </resources>

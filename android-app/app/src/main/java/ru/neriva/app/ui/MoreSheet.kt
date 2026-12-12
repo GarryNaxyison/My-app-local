@@ -36,6 +36,9 @@ fun MoreSheet(
     onSelect: (Screen) -> Unit
 ) {
     val darkTheme = isSystemInDarkTheme()
+    val query = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    val context = LocalContext.current
+    val matches = items.filter { context.getString(it.titleRes).contains(query.value.trim(), ignoreCase = true) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(
@@ -49,6 +52,16 @@ fun MoreSheet(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = query.value,
+                onValueChange = { query.value = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.today_search)) },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (matches.isEmpty()) Text(stringResource(R.string.today_no_match), Modifier.padding(vertical = 16.dp))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(104.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
@@ -56,7 +69,7 @@ fun MoreSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.heightIn(max = 480.dp)
             ) {
-                items(items, key = { it.route }, contentType = { "menuTile" }) { screen ->
+                items(matches, key = { it.route }, contentType = { "menuTile" }) { screen ->
                     MoreTile(
                         title = stringResource(screen.titleRes),
                         viewId = screen.viewId,

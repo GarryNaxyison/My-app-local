@@ -967,11 +967,53 @@ test("mobile catalogue descriptions explain actions without punctuation or repea
   await page.screenshot({ path: "../tmp/neriva-catalog-fixed.png", animations: "disabled", scale: "css" });
 });
 
+test("desktop section search filters destinations and resets on Escape", async ({page, isMobile}) => {
+  test.skip(!!isMobile);
+  await page.goto("/app/?view=home");
+  const search = page.locator(".today-nav-search input");
+  await search.fill("xyz-no-match");
+  await expect(page.locator(".learning-sidebar__item")).toHaveCount(0);
+  await search.press("Escape");
+  await search.fill("Произношение");
+  await expect(page.locator(".learning-sidebar [data-view=pronunciation]")).toBeVisible();
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+});
+
+test("daily goals stay bounded on plans with high limits", async ({ page }) => {
+  testSessionPayloadOverride = {
+    ...sessionPayload,
+    user: { ...sessionPayload.user, lesson_limit: 50, practice_limit: 200, lessons_today: 1, practice_today: 2 },
+  };
+  await page.goto("/app/?view=home");
+  const goals = page.locator(".daily-quests-v2__list button strong");
+  await expect(goals.nth(0)).toHaveText("1 / 2");
+  await expect(goals.nth(1)).toHaveText("2 / 3");
+});
+
+test("today route adapts to the learner and available practice", async ({ page }) => {
+  const learner = { ...sessionPayload.user, learning_focus: "Работа в отеле", lessons_today: 0, practice_today: 0 };
+  testSessionPayloadOverride = { ...sessionPayload, user: learner };
+  await page.goto("/app/?view=home");
+  const hero = page.locator(".learning-start");
+  await expect(hero).toContainText(learner.learning_focus);
+  await expect(hero.getByRole("button")).toHaveAccessibleName("Начать урок");
+  await expect(page.locator(".today-path button")).toHaveCount(3);
+  await expect(page.locator(".daily-quests-v2__list button").first()).toContainText("0 / 1");
+  await expect(page.locator(".daily-quests-v2__list button").nth(1)).toContainText("0 / 1");
+  learner.lessons_today = 1;
+  await page.reload();
+  await expect(hero).toHaveAttribute("data-next", "practice");
+  await expect(page.locator(".today-path [aria-current=step]")).toContainText("Практика");
+  await hero.getByRole("button").click();
+  await expect(page).toHaveURL(/view=practice/);
+});
+
 test("learning redesign uses a sidebar or five destinations and an inline catalog", async ({ page, isMobile }) => {
   await page.unroute("**/app/assets/**");
   await page.goto("/app/?view=home");
   await expect(page.locator(".learning-start")).toBeVisible();
-  await expect(page.locator(".learning-start__mode")).toHaveText(appCopy("ru", "new_lesson"));
+  await expect(page.locator(".learning-start")).toHaveAttribute("data-next", /words|mistakes/);
   await expect(page.locator(".function-ribbon")).toHaveCount(0);
   const hero = await page.locator(".learning-start").boundingBox();
   expect(hero).not.toBeNull();
@@ -2326,6 +2368,7 @@ test("AI Tutor server-driven lesson blocks old local flow and awards XP", async 
   await expect(page.locator(".tutor-context-v2__head h2")).toContainText("Вопрос 1");
   await expect(page.locator(".tutor-message-v2.is-active")).toContainText("What time does the person wake up?");
   await expect(page.locator(".tutor-context-v2")).not.toContainText("Ответ сохранён");
+  await expect(page.locator(".tutor-phase-meter [aria-current=step]")).toHaveCount(1);
   if (isMobile) await page.locator(".tutor-plan-summary").click();
   await page.locator(".tutor-exercise-list > summary").click();
   await page.locator(".tutor-step-v2").filter({ hasText: "Пересказ" }).click();

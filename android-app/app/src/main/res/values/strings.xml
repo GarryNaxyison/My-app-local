@@ -863,4 +863,16 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_system">System</string>
+    <string name="today_first">Your first lesson</string>
+    <string name="today_practice">Practise a phrase</string>
+    <string name="today_mistakes">Review a mistake</string>
+    <string name="today_words">Explore new words</string>
+    <string name="today_next">Your next step</string>
+    <string name="today_check_failed">Could not check your answer. Try again.</string>
+    <string name="today_start_practice">Start practice</string>
+    <string name="today_start_mistakes">Review mistakes</string>
+    <string name="today_start_words">Study words</string>
+    <string name="today_path">Your lesson plan</string>
+    <string name="today_search">Search sections</string>
+    <string name="today_no_match">No matches. Try a different search.</string>
 </resources>

@@ -122,7 +122,7 @@ fun MainScaffold(
                     }
                 },
                 onMore = { showMoreSheet = true },
-                moreSelected = showMoreSheet,
+                moreSelected = showMoreSheet || bottomNavItems.none { it.route == current },
             )
         }
     ) { padding ->

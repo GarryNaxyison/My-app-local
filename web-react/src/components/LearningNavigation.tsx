@@ -97,8 +97,19 @@ export function LearningNavigation({ nav, activeView, setView, theme, copy, plat
           <img src="/app/assets/neriva-wordmark.png" alt="NERIVA" width="164" height="30" />
           <small>{copy("learning_group", "Learning")}</small>
         </div>
+        <label className="today-nav-search">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" value={query} aria-label={copy("navigation_search", "Search sections")}
+            placeholder={copy("navigation_search", "Search sections")}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Escape") setQuery("");
+              if (e.key === "Enter" && catalogItems.length === 1) chooseView(catalogItems[0].id);
+            }} />
+        </label>
+        {!catalogItems.length && <p role="status">{copy("navigation_empty", "No sections found")}</p>}
         {groups.map((group) => {
-          const items = desktopItems.filter((item) => item.group === group.id);
+          const items = desktopItems.filter((item) => item.group === group.id && catalogItems.some(match => match.id === item.id));
           if (!items.length) return null;
           return (
             <section className="learning-sidebar__group" key={group.id} aria-labelledby={`learning-group-${group.id}`}>

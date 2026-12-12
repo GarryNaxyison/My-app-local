@@ -92,8 +92,7 @@ class TutorRepository(private val api: NerivaApi) {
 class VocabularyRepository(private val api: NerivaApi) {
     suspend fun getList(page: Int = 1, pageSize: Int = 20) = api.vocabulary(page, pageSize)
     suspend fun nextWord() = api.wordsNext()
-    suspend fun answerWord(answer: String, sessionId: String? = null, wordId: String? = null) =
-        api.wordsAnswer(AnswerRequest(answer, sessionId, wordId))
+    suspend fun answerWord(answerId: String) = api.wordsAnswer(WordChoiceRequest(answerId))
     suspend fun reportWord(wordId: String, action: String = "wrong") = api.wordsReport(WordReportRequest(wordId, action))
     suspend fun nextGame() = api.wordGameNext()
     suspend fun answerGame(answer: String, sessionId: String? = null, wordId: String? = null) =
@@ -151,15 +150,13 @@ class PracticeRepository(private val api: NerivaApi) {
     }
 
     suspend fun startLesson() = api.lessonStart()
-    suspend fun answerLesson(answer: String, sessionId: String? = null) =
-        api.lessonAnswer(AnswerRequest(answer, sessionId))
+    suspend fun answerLesson(answer: String) = api.lessonAnswer(LessonAnswerRequest(answer))
 }
 
 class MistakesRepository(private val api: NerivaApi) {
     suspend fun getAll() = api.getMistakes()
-    suspend fun startPractice() = api.mistakePracticeStart()
-    suspend fun answerPractice(answer: String, sessionId: String? = null) =
-        api.mistakePracticeAnswer(AnswerRequest(answer, sessionId))
+    suspend fun startPractice() = api.mistakePracticeStart(emptyMap())
+    suspend fun answerPractice(answer: String) = api.mistakePracticeAnswer(LessonAnswerRequest(answer))
     suspend fun delete(index: Int) = api.deleteMistake(MistakeDeleteRequest(index))
     suspend fun clearAll() = api.clearMistakes()
 }

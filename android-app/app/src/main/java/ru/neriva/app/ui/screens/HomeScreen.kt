@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +27,7 @@ import kotlinx.coroutines.launch
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.R
 import ru.neriva.app.ui.SessionViewModel
+import ru.neriva.app.data.model.UserProfile
 import ru.neriva.app.ui.components.NerivaAction
 import ru.neriva.app.ui.components.nerivaWingCover
 
@@ -37,6 +37,9 @@ fun HomeScreen(navController: NavHostController) {
     val vm: SessionViewModel = viewModel()
     val state by vm.state.collectAsState()
     val user = state.session?.user
+    LaunchedEffect(Unit) {
+        if (state.session != null && !state.isLoading) vm.refresh()
+    }
     val colors = MaterialTheme.colorScheme
     Scaffold(
         topBar = {
@@ -65,7 +68,14 @@ fun HomeScreen(navController: NavHostController) {
                 Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(horizontal = 18.dp).padding(top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                TutorCover { navController.navigate("tutor") }
+                if (user != null) {
+                    TodayCover(user) { navController.navigate(it) }
+                    TodayPath(user) { navController.navigate(it) }
+                } else if (state.isLoading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    OutlinedButton(onClick = vm::refresh) { Text(stringResource(R.string.retry)) }
+                }
                 LearningShortcuts { navController.navigate(it) }
                 Surface(shape = MaterialTheme.shapes.large, color = colors.surface) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -91,26 +101,74 @@ fun HomeScreen(navController: NavHostController) {
     }
 }
 
+internal fun todayDestination(user: UserProfile): String = when {
+    !user.activeLessonPrompt.isNullOrBlank() -> "lesson"
+    user.premium -> "tutor"
+    user.lessonsToday == 0 && user.lessonLimit > 0 -> "lesson"
+    user.practiceToday == 0 && user.practiceLimit > 0 -> "practice"
+    user.mistakes > 0 -> "mistakes"
+    else -> "words"
+}
+
 @Composable
-private fun TutorCover(onStart: () -> Unit) {
-    val shape = RoundedCornerShape(28.dp)
-    Box(
-        Modifier.fillMaxWidth().clip(shape)
-            .nerivaWingCover(),
+private fun TodayCover(user: UserProfile, open: (String) -> Unit) {
+    val next = todayDestination(user)
+    val resume = !user.activeLessonPrompt.isNullOrBlank()
+    val (title, action) = when (next) {
+        "practice" -> R.string.today_practice to R.string.today_start_practice
+        "mistakes" -> R.string.today_mistakes to R.string.today_start_mistakes
+        "words" -> R.string.today_words to R.string.today_start_words
+        "tutor" -> R.string.ai_tutor to R.string.tutor_continue
+        else -> when {
+            resume -> R.string.new_lesson to R.string.tutor_continue
+            user.lessonCount == 0 -> R.string.today_first to R.string.home_start_lesson
+            else -> R.string.new_lesson to R.string.home_start_lesson
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).nerivaWingCover().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Image(painterResource(R.drawable.neriva_brand_symbol), null, Modifier.width(58.dp))
-            Text(stringResource(R.string.ai_tutor), color = Color.White, style = MaterialTheme.typography.displaySmall)
-            Text(
-                stringResource(R.string.home_tutor_summary),
-                modifier = Modifier.widthIn(max = 294.dp),
-                color = Color(0xFFE8EBFF), style = MaterialTheme.typography.bodyMedium,
-            )
-            NerivaAction(
-                label = stringResource(R.string.home_start_lesson),
-                onClick = onStart,
-                onCover = true,
-            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(listOfNotNull(user.learningLanguage?.uppercase(), user.level, stringResource(R.string.today_next))
+                .joinToString("  ·  "), Modifier.weight(1f), color = Color(0xFFD1DAFF), style = MaterialTheme.typography.labelLarge)
+            Image(painterResource(R.drawable.neriva_brand_symbol), null, Modifier.width(52.dp))
+        }
+        Text(stringResource(title), style = MaterialTheme.typography.headlineLarge, color = Color.White)
+        val subject = if (resume) user.activeLessonPrompt else user.learningFocus
+        if (!subject.isNullOrBlank()) {
+            Text(subject.trim(), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                color = Color(0xFFE8EBFF), style = MaterialTheme.typography.bodyMedium)
+        }
+        NerivaAction(label = stringResource(action), onClick = { open(next) }, onCover = true)
+    }
+}
+
+@Composable
+private fun TodayPath(user: UserProfile, open: (String) -> Unit) {
+    val next = todayDestination(user)
+    val colors = MaterialTheme.colorScheme
+    val steps = listOf(
+        (if (user.premium && user.activeLessonPrompt.isNullOrBlank()) "tutor" else "lesson") to R.string.new_lesson,
+        "practice" to R.string.practice,
+        if (user.mistakes > 0) "mistakes" to R.string.mistakes else "words" to R.string.words,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.today_path), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            steps.forEachIndexed { i, (route, label) ->
+                val active = route == next
+                val done = !active && ((i == 0 && user.lessonsToday > 0) || (i == 1 && user.practiceToday > 0))
+                Surface(onClick = { open(route) }, modifier = Modifier.weight(1f).fillMaxHeight(),
+                    color = if (active) colors.primaryContainer else colors.surface,
+                    shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (done) Icon(Icons.Outlined.CheckCircle, stringResource(R.string.done), Modifier.size(20.dp), tint = colors.primary)
+                        else Text("0${i + 1}", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            }
         }
     }
 }
@@ -118,8 +176,6 @@ private fun TutorCover(onStart: () -> Unit) {
 private data class Shortcut(val route: String, val label: Int, val icon: ImageVector)
 
 private val homeShortcuts = listOf(
-    Shortcut("practice", R.string.practice, Icons.Outlined.Forum),
-    Shortcut("words", R.string.learn_words, Icons.AutoMirrored.Outlined.MenuBook),
     Shortcut("games", R.string.learning_games, Icons.Outlined.Extension),
     Shortcut("roleplay-scenarios", R.string.roleplay, Icons.Outlined.TheaterComedy),
     Shortcut("pronunciation", R.string.pronunciation, Icons.Outlined.RecordVoiceOver),
@@ -132,7 +188,7 @@ private fun LearningShortcuts(onOpen: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.home_learning_shortcuts), style = MaterialTheme.typography.headlineSmall)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = if (maxWidth >= 600.dp) 3 else 2
+            val columns = if (maxWidth >= 600.dp) 4 else 2
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 homeShortcuts.chunked(columns).forEach { tiles ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -556,11 +556,13 @@ func TestReactDailyQuestProgressUsesTaskTargets(t *testing.T) {
 	}
 	for _, want := range []string{
 		`const dailyQuestTarget =`,
-		`dailyQuestProgress(user.lessons_today, dailyQuestTarget.lesson)`,
-		`dailyQuestProgress(user.practice_today, dailyQuestTarget.practice)`,
+		`const lessonGoal = Math.min(user.lesson_limit || dailyQuestTarget.lesson, dailyQuestTarget.lesson)`,
+		`const practiceGoal = Math.min(user.practice_limit || dailyQuestTarget.practice, dailyQuestTarget.practice)`,
+		`dailyQuestProgress(user.lessons_today, lessonGoal)`,
+		`dailyQuestProgress(user.practice_today, practiceGoal)`,
 		`dailyQuestProgress(user.voice_today, dailyQuestTarget.pronunciation)`,
-		`max: dailyQuestTarget.lesson`,
-		`max: dailyQuestTarget.practice`,
+		`max: lessonGoal`,
+		`max: practiceGoal`,
 		`max: dailyQuestTarget.pronunciation`,
 	} {
 		if !strings.Contains(page, want) {

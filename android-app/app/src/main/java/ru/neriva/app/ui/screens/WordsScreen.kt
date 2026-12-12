@@ -92,7 +92,7 @@ fun WordsScreen(navController: NavHostController) {
                                         failed = false
                                         scope.launch {
                                             try {
-                                                result = repo.answerWord(option.text, wordId = current.wordId)
+                                                result = repo.answerWord(option.id)
                                             } catch (cancelled: CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {
@@ -129,7 +129,7 @@ fun WordsScreen(navController: NavHostController) {
                             feedback.xp?.takeIf { it > 0 }?.let { Text("+$it XP") }
                             NerivaAction(
                                 stringResource(R.string.tutor_continue),
-                                { scope.launch { load() } },
+                                { if (feedback.correct) scope.launch { load() } else result = null },
                                 enabled = !loading,
                                 modifier = Modifier.fillMaxWidth(),
                             )

@@ -69,40 +69,91 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val app = NERIVAApp.instance
     val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
     val scope = rememberCoroutineScope()
-    var prompt by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var answer by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var instruction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var feedback by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var answer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(attempt) {
+        if (task != null) {
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
-        try { val r = repo.startLesson(); prompt = r.prompt; message = r.message } catch (e: Exception) { error = e.message } finally { loading = false }
+        failed = false
+        try {
+            val result = repo.startLesson()
+            task = requireNotNull(result.lesson?.takeIf { it.isNotBlank() })
+            instruction = result.instruction
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            loading = false
+        }
     }
 
     ScreenScaffold(stringResource(R.string.new_lesson), navController) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (loading) return@Column
-            prompt?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-            message?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.weight(1f))
-            OutlinedTextField(
-                value = answer, onValueChange = { answer = it },
-                label = { Text(stringResource(R.string.lesson_answer)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    scope.launch {
-                        loading = true; error = null
-                        try { val r = repo.answerLesson(answer); message = r.message; answer = "" }
-                        catch (e: Exception) { error = e.message } finally { loading = false }
+        Column(
+            Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            task?.let {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(it, style = MaterialTheme.typography.titleMedium)
+                        instruction?.takeIf(String::isNotBlank)?.let { hint ->
+                            Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                },
-                enabled = !loading && answer.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.send)) }
+                }
+            }
+            if (failed) {
+                Text(stringResource(if (task == null) R.string.tutor_start_failed else R.string.today_check_failed),
+                    color = MaterialTheme.colorScheme.error)
+                if (task == null) OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+            }
+            if (task != null && feedback == null) {
+                OutlinedTextField(
+                    value = answer, onValueChange = { answer = it }, enabled = !loading,
+                    label = { Text(stringResource(R.string.lesson_answer)) },
+                    modifier = Modifier.fillMaxWidth(), minLines = 3,
+                )
+                Button(
+                    onClick = {
+                        loading = true
+                        failed = false
+                        scope.launch {
+                            try {
+                                val result = repo.answerLesson(answer.trim())
+                                feedback = requireNotNull(result.feedback?.takeIf { it.isNotBlank() })
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                failed = true
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
+                    enabled = !loading && answer.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) { Text(stringResource(R.string.send)) }
+            }
+            feedback?.let {
+                Text(answer, style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.lesson_feedback), style = MaterialTheme.typography.titleLarge)
+                Text(it)
+                Button(
+                    onClick = { navController.popBackStack("home", false) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) { Text(stringResource(R.string.today)) }
+            }
         }
     }
 }

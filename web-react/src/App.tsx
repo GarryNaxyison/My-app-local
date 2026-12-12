@@ -6141,7 +6141,7 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorFee
               <span className="eyebrow">{copy("tutor_progress_label", "Progress")}</span>
               <h2>{progressPercent}%</h2>
             </div>
-            <div className="tutor-progress-v2" aria-hidden="true"><span style={{ width: `${progressPercent}%` }} /></div>
+            <div className="tutor-progress-v2" role="progressbar" aria-label={copy("tutor_progress_label", "Progress")} aria-valuenow={progressPercent}><span style={{ width: `${progressPercent}%` }} /></div>
             <details className="tutor-exercise-list">
               <summary>{lessonLabel("Все упражнения", "All exercises")}</summary>
               <div className="tutor-step-list-v2">
@@ -6162,7 +6162,10 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorFee
           </details>
 
           <section className="v2-panel tutor-context-v2">
-            <ol className="tutor-lesson-route" aria-label={lessonLabel("Этапы урока", "Lesson phases")}>
+            {currentPhase >= 0 && !isComplete && <div className="today-phase-caption" aria-hidden="true">
+              {currentPhase + 1} / {tutorLessonPhases.length} · {russian ? tutorLessonPhases[currentPhase].ru : tutorLessonPhases[currentPhase].en}
+            </div>}
+            <ol className="tutor-lesson-route tutor-phase-meter" aria-label={lessonLabel("Этапы урока", "Lesson phases")}>
               {tutorLessonPhases.map((phase, index) => {
                 const completed = isComplete || index < currentPhase;
                 return <li key={phase.start} aria-current={!isComplete && index === currentPhase ? "step" : undefined} className={completed ? "is-done" : undefined}>
@@ -6559,9 +6562,11 @@ function HomeView(props: Pick<ViewRendererProps, "user" | "copy" | "startLesson"
       ? copy("claim_daily_bonus", "Claim XP")
       : copy("complete_daily_first", "Complete daily first");
   const streak = habitStreak(habitLog);
+  const lessonGoal = Math.min(user.lesson_limit || dailyQuestTarget.lesson, dailyQuestTarget.lesson);
+  const practiceGoal = Math.min(user.practice_limit || dailyQuestTarget.practice, dailyQuestTarget.practice);
   const quests = [
-    { label: copy("new_lesson", "Новый урок"), value: dailyQuestProgress(user.lessons_today, dailyQuestTarget.lesson), max: dailyQuestTarget.lesson, icon: BookOpen, action: startLesson, detail: copy("quest_lesson_detail", "2 коротких урока") },
-    { label: copy("practice", "Практика"), value: dailyQuestProgress(user.practice_today, dailyQuestTarget.practice), max: dailyQuestTarget.practice, icon: MessageCircle, action: () => setView("practice"), detail: copy("quest_practice_detail", "3 живые фразы") },
+    { label: copy("new_lesson", "Новый урок"), value: dailyQuestProgress(user.lessons_today, lessonGoal), max: lessonGoal, icon: BookOpen, action: () => props.activeLessonTaskId ? setView("lesson") : startLesson(), detail: lessonGoal === 1 ? copy("lessons_today", "Lessons today") : copy("quest_lesson_detail", "2 коротких урока") },
+    { label: copy("practice", "Практика"), value: dailyQuestProgress(user.practice_today, practiceGoal), max: practiceGoal, icon: MessageCircle, action: () => setView("practice"), detail: practiceGoal === 1 ? copy("practice_today", "Practice today") : copy("quest_practice_detail", "3 живые фразы") },
     { label: copy("roleplay", "Ролевая"), value: dailyQuestProgress(0, dailyQuestTarget.roleplay), max: dailyQuestTarget.roleplay, icon: Sparkles, action: () => setView("roleplay"), detail: copy("quest_roleplay_detail", "1 сцена на 5 минут") },
     { label: copy("pronunciation", "Произношение"), value: dailyQuestProgress(user.voice_today, dailyQuestTarget.pronunciation), max: dailyQuestTarget.pronunciation, icon: Activity, action: () => setView("pronunciation"), detail: copy("quest_pronunciation_detail", "1 проверка произношения") },
     { label: copy("vocabulary", "Словарик"), value: dailyQuestProgress(0, dailyQuestTarget.vocabulary), max: dailyQuestTarget.vocabulary, icon: ListChecks, action: () => void loadVocabulary(), detail: copy("quest_vocabulary_detail", "5 слов + 1 пример") },
@@ -6593,30 +6598,74 @@ function HomeView(props: Pick<ViewRendererProps, "user" | "copy" | "startLesson"
     ? recordField(activeTask.details || {}, ["topic", "theme", "title"]) || cleanAppText(activeTask.body).trim().split(/\r?\n/, 1)[0]
     : cleanTutorPrompt(tutorStep?.lesson?.theme || tutorStep?.lesson?.title || tutorStep?.lesson?.story?.title_interface);
   const resumeStep = hasActiveLesson ? copy("lesson_answer", "Lesson answer") : tutorStep ? tutorStageLabel(tutorStep.stage, copy) : "";
+  const locale = languageCode(user.interface_language);
+  const local = (ru: string, en: string, key: string) => locale === "ru" ? ru : locale === "en" ? en : copy(key, en);
+  const lessonDone = Number(user.lessons_today) > 0;
+  const practiceDone = Number(user.practice_today) > 0;
+  const review = Number(user.mistakes) > 0;
+  const next = canResume || opensTutor || (!lessonDone && user.lesson_limit !== 0) ? 0 :
+    !practiceDone && user.practice_limit !== 0 ? 1 : 2;
+  const lessonLabel = copy("new_lesson", "Lesson");
+  const mode = opensTutor ? copy("ai_tutor", "AI Tutor") : lessonLabel;
+  const path = [
+    {
+      view: opensTutor ? "tutor" : "lesson", label: lessonLabel, done: lessonDone, icon: BookOpen,
+      title: canResume ? copy("tutor_continue", "Continue") : opensTutor ? mode :
+        !user.lesson_count ? local("Первый урок", "Your first lesson", "new_lesson_title") : copy("new_lesson_title", "New lesson"),
+      action: canResume ? copy("tutor_continue", "Continue") : local("Начать урок", "Start lesson", "view_home_action"),
+      open: () => {
+        if (opensTutor) setView("tutor");
+        else if (hasActiveLesson || lessonDone) setView("lesson");
+        else void startLesson();
+      },
+    },
+    {
+      view: "practice", label: copy("practice", "Practice"), done: practiceDone, icon: MessageCircle,
+      title: local("Практика фраз", "Practise a phrase", "practice"),
+      action: local("Начать практику", "Start practice", "practice"), open: () => setView("practice"),
+    },
+    review ? {
+      view: "mistakes", label: copy("mistakes", "Mistakes"), done: false, icon: Search,
+      title: local("Закрепите материал", "Strengthen your skills", "mistakes"),
+      action: copy("study_goal_mistakes", "Review mistakes"), open: () => void loadMistakes(),
+    } : {
+      view: "words", label: copy("words", "Words"), done: false, icon: Brain,
+      title: local("Новые слова", "Explore new words", "words"),
+      action: local("Учить слова", "Study words", "words"), open: () => setView("words"),
+    },
+  ];
+  const recommendation = path[next];
   return (
     <div className="home-grid">
-      <section className="learning-start">
+      <section className="learning-start" data-next={recommendation.view}>
         <div className="learning-start__copy">
-          <h2>{canResume ? copy("tutor_continue", "Continue") : copy("new_lesson_title", "New lesson")}</h2>
-          <p className="learning-start__mode">{opensTutor ? copy("ai_tutor", "AI Tutor") : copy("new_lesson", "Lesson")}</p>
+          <div className="today-kicker">
+            <span>{[user.learning_language?.toUpperCase(), user.level].filter(Boolean).join(" · ")}</span>
+            <span className="learning-start__mode">{canResume ? mode : local("Следующий шаг", "Next step", "today")}</span>
+          </div>
+          <h2>{recommendation.title}</h2>
           {resumeStep ? (
             <div className="learning-start__resume">
               <strong>{resumeStep}</strong>
               {resumeTopic ? <p>{resumeTopic}</p> : null}
             </div>
-          ) : null}
-          <Button type="button" disabled={busy === "lesson" || busy === "tutor"} onClick={() => {
-            if (hasActiveLesson) setView("lesson");
-            else if (opensTutor) setView("tutor");
-            else void startLesson();
-          }}>
-            <Play size={18} />
-            {canResume ? copy("tutor_continue", "Continue") : copy("view_lesson_action", "New lesson")}
-            <ChevronRight size={17} />
+          ) : user.learning_focus?.trim() ? <p className="today-subject">{user.learning_focus}</p> : null}
+          <Button type="button" disabled={!!busy} onClick={recommendation.open}>
+            <Play size={17} aria-hidden="true" />{recommendation.action}<ChevronRight size={17} aria-hidden="true" />
           </Button>
         </div>
-        <img className="learning-start__art" src="/app/assets/neriva-symbol.png" alt="" />
+        <div className="today-emblem" aria-hidden="true">
+          <img className="learning-start__art" src="/app/assets/neriva-symbol.png" alt="" />
+        </div>
       </section>
+      <nav className="today-path" aria-label={local("План занятия", "Your lesson plan", "today")}>
+        {path.map(({view, label, done, icon: Icon, open}, i) => <button
+          key={view} type="button" disabled={!!busy} onClick={open}
+          aria-current={i === next ? "step" : undefined} data-view={view}>
+          <span>{done && i !== next ? <Check size={17} aria-label={copy("done", "Done")} /> : "0" + (i + 1)}</span>
+          <strong>{label}</strong><Icon size={20} aria-hidden="true" />
+        </button>)}
+      </nav>
       <div className="v2-panel home-study-panel">
       <nav className="home-study-goals" aria-label={copy("study_goal", "Study goal")}>
         <Button type="button" variant="outline" onClick={() => setView("roleplay")}>
@@ -6654,7 +6703,7 @@ function HomeView(props: Pick<ViewRendererProps, "user" | "copy" | "startLesson"
         <h2>{copy("progress", "Progress")}</h2>
         <Meter label={copy("lessons_today", "Lessons today")} value={user.lessons_today} max={user.lesson_limit} />
         <Meter label={copy("practice_today", "Practice today")} value={user.practice_today} max={user.practice_limit} />
-        <Meter label={copy("voices_today", "Voice messages today")} value={user.voice_today} max={user.voice_limit} />
+        {user.voice_limit !== 0 && <Meter label={copy("voices_today", "Voice messages today")} value={user.voice_today} max={user.voice_limit} />}
       </section>
       <section className="v2-panel home-mobile-level-v2" aria-label={copy("level_label", "Level")}>
         <span className="home-mobile-level-v2__xp-label">XP</span>

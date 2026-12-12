@@ -45,6 +45,7 @@ val bottomNavItems = listOf(
 )
 
 val moreNavItems = listOf(
+    Screen.Lesson,
     Screen.Games,
     Screen.RoleplayScenarios,
     Screen.Pronunciation,
