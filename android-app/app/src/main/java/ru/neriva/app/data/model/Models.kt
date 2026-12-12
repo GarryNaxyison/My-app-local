@@ -138,10 +138,12 @@ data class AiTutorResponse(
 )
 
 @Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 data class AiTutorSession(
-    val id: String? = null,
-    @SerialName("current_stage") val currentStage: String? = null,
-    val status: String? = null,
+    @kotlinx.serialization.json.JsonNames("ID") val id: String? = null,
+    @kotlinx.serialization.json.JsonNames("CurrentStage") @SerialName("current_stage") val currentStage: String? = null,
+    @kotlinx.serialization.json.JsonNames("Status") val status: String? = null,
+    @kotlinx.serialization.json.JsonNames("LessonID") @SerialName("lesson_id") val lessonId: String? = null,
 )
 
 @Serializable

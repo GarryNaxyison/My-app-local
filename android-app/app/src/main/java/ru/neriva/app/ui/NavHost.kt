@@ -67,6 +67,17 @@ fun NavHost(onThemeChange: (ru.neriva.app.ThemeManager.ThemeMode) -> Unit = {}, 
         }
 
         composable(Screen.Home.route) { MainScaffold(navController, Screen.Home.route) { HomeScreen(navController) } }
+        composable("review/tutor/{lessonId}") { entry ->
+            MainScaffold(navController, Screen.Tutor.route) {
+                TutorScreen(navController, sessionState.session?.user?.learningFocus.orEmpty(),
+                    reviewLessonId = requireNotNull(entry.arguments?.getString("lessonId")))
+            }
+        }
+        composable("review/mistake/{reviewId}") { entry ->
+            MainScaffold(navController, Screen.MistakePractice.route) {
+                MistakePracticeScreen(navController, reviewId = requireNotNull(entry.arguments?.getString("reviewId")))
+            }
+        }
         composable(Screen.Tutor.route) { MainScaffold(navController, Screen.Tutor.route) { TutorScreen(navController, sessionState.session?.user?.learningFocus.orEmpty()) } }
         composable(Screen.Lesson.route) { MainScaffold(navController, Screen.Lesson.route) { LessonScreen(navController) } }
         composable(Screen.Practice.route) { MainScaffold(navController, Screen.Practice.route) { PracticeScreen(navController) } }

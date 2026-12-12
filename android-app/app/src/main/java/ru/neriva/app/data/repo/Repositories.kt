@@ -80,9 +80,12 @@ class SessionRepository(private val api: NerivaApi) {
 }
 
 class TutorRepository(private val api: NerivaApi) {
-    suspend fun start() = api.aiTutorStart()
-    suspend fun session() = api.aiTutorSession()
-    suspend fun restart() = api.aiTutorRestart()
+    suspend fun openLesson(sessionId: String?, reviewLessonId: String?) = when {
+        !sessionId.isNullOrBlank() -> api.aiTutorSession(sessionId)
+        !reviewLessonId.isNullOrBlank() -> restart(reviewLessonId)
+        else -> api.aiTutorStart()
+    }
+    suspend fun restart(lessonId: String) = api.aiTutorRestart(mapOf("lesson_id" to lessonId))
     suspend fun answer(input: String, sessionId: String?, stage: String, isChoice: Boolean) =
         api.aiTutorAnswer(TutorAnswerRequest(sessionId, stage, if (isChoice) "" else input, if (isChoice) input else "", input))
     suspend fun finish() = api.aiTutorFinish()
@@ -155,8 +158,10 @@ class PracticeRepository(private val api: NerivaApi) {
 
 class MistakesRepository(private val api: NerivaApi) {
     suspend fun getAll() = api.getMistakes()
-    suspend fun startPractice() = api.mistakePracticeStart(emptyMap())
-    suspend fun answerPractice(answer: String) = api.mistakePracticeAnswer(LessonAnswerRequest(answer))
+    suspend fun startPractice(reviewId: String? = null) =
+        api.mistakePracticeStart(if (reviewId == null) emptyMap() else mapOf("review_id" to reviewId))
+    suspend fun answerPractice(answer: String, reviewId: String? = null) =
+        api.mistakePracticeAnswer(MistakeAnswer(answer, reviewId))
     suspend fun delete(index: Int) = api.deleteMistake(MistakeDeleteRequest(index))
     suspend fun clearAll() = api.clearMistakes()
 }

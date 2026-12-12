@@ -875,4 +875,9 @@
     <string name="today_path">Your lesson plan</string>
     <string name="today_search">Search sections</string>
     <string name="today_no_match">No matches. Try a different search.</string>
+    <string name="today_review_due">Review due</string>
+    <string name="today_review_next">Next review</string>
+    <string name="today_review_active">Finish the current lesson first.</string>
+    <string name="today_review_fix">Fix the mistake</string>
+    <string name="today_review_repeat">Review lesson</string>
 </resources>

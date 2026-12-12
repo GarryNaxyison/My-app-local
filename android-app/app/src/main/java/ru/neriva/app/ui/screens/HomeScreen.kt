@@ -71,6 +71,11 @@ fun HomeScreen(navController: NavHostController) {
                 if (user != null) {
                     TodayCover(user) { navController.navigate(it) }
                     TodayPath(user) { navController.navigate(it) }
+                    if (!state.isLoading && state.isLoggedIn == true) {
+                        key(state.session?.account?.login, user.learningLanguage) {
+                            TodayReview(user) { navController.navigate(it) { launchSingleTop = true } }
+                        }
+                    }
                 } else if (state.isLoading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else {

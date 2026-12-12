@@ -52,11 +52,14 @@ interface NerivaApi {
     @POST("api/ai-tutor/start")
     suspend fun aiTutorStart(): AiTutorResponse
 
-    @POST("api/ai-tutor/session")
-    suspend fun aiTutorSession(): AiTutorResponse
+    @GET("api/learning-reviews")
+    suspend fun learningReviews(): LearningReviews
+
+    @GET("api/ai-tutor/session")
+    suspend fun aiTutorSession(@Query("session_id") sessionId: String): AiTutorResponse
 
     @POST("api/ai-tutor/restart")
-    suspend fun aiTutorRestart(): AiTutorResponse
+    suspend fun aiTutorRestart(@Body body: Map<String, String>): AiTutorResponse
 
     @POST("api/ai-tutor/answer")
     suspend fun aiTutorAnswer(@Body body: TutorAnswerRequest): AiTutorResponse
@@ -164,7 +167,7 @@ interface NerivaApi {
     suspend fun mistakePracticeStart(@Body body: Map<String, String>): MistakePracticeResponse
 
     @POST("api/mistakes/practice/answer")
-    suspend fun mistakePracticeAnswer(@Body body: LessonAnswerRequest): MistakePracticeResponse
+    suspend fun mistakePracticeAnswer(@Body body: MistakeAnswer): MistakePracticeResponse
 
     @POST("api/mistakes/delete")
     suspend fun deleteMistake(@Body body: MistakeDeleteRequest): OkResponse

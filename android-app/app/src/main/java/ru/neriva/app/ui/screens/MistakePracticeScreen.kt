@@ -22,7 +22,7 @@ import ru.neriva.app.data.repo.MistakesRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MistakePracticeScreen(navController: androidx.navigation.NavHostController) {
+fun MistakePracticeScreen(navController: androidx.navigation.NavHostController, reviewId: String? = null) {
     val app = NERIVAApp.instance
     val repo = remember { MistakesRepository(app.apiClient) }
     val scope = rememberCoroutineScope()
@@ -41,7 +41,7 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController) 
         failed = false
         loading = true
         try {
-            val r = repo.startPractice()
+            val r = repo.startPractice(reviewId)
             if (r.empty) { done = true } else {
                 word = requireNotNull(r.mistake?.word)
                 context = r.mistake.explanation
@@ -93,7 +93,7 @@ fun MistakePracticeScreen(navController: androidx.navigation.NavHostController) 
                         loading = true
                         failed = false
                         try {
-                            val r = repo.answerPractice(answer.trim())
+                            val r = repo.answerPractice(answer.trim(), reviewId)
                             if (r.correct || r.empty) {
                                 xp = r.xp ?: 0
                                 done = true

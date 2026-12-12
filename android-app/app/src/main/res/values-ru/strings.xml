@@ -872,4 +872,9 @@
     <string name="today_path">План занятия</string>
     <string name="today_search">Поиск по разделам</string>
     <string name="today_no_match">Ничего не найдено. Измените запрос.</string>
+    <string name="today_review_due">Пора повторить</string>
+    <string name="today_review_next">Ближайшее повторение</string>
+    <string name="today_review_active">Сначала завершите текущий урок.</string>
+    <string name="today_review_fix">Исправить ошибку</string>
+    <string name="today_review_repeat">Повторить урок</string>
 </resources>

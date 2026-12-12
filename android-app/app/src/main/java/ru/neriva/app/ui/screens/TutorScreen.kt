@@ -46,7 +46,7 @@ import ru.neriva.app.ui.components.nerivaWingCover
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TutorScreen(navController: NavHostController, learningFocus: String = "") {
+fun TutorScreen(navController: NavHostController, learningFocus: String = "", reviewLessonId: String? = null) {
     val app = NERIVAApp.instance
     val repo = remember { TutorRepository(app.apiClient) }
     val scope = rememberCoroutineScope()
@@ -58,7 +58,7 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "") {
     var savingPhrase by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var response by remember { mutableStateOf<AiTutorResponse?>(null) }
-    var sessionId by remember { mutableStateOf<String?>(null) }
+    var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
     var lesson by remember { mutableStateOf<LessonData?>(null) }
     var failed by remember { mutableStateOf(false) }
     var answer by rememberSaveable { mutableStateOf("") }
@@ -68,9 +68,9 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "") {
         failed = false
         try {
             val result = when {
-                restart -> repo.restart()
+                restart -> repo.restart(requireNotNull(response?.session?.lessonId ?: reviewLessonId))
                 input != null -> repo.answer(input, sessionId, response?.nextStep?.stage?.ifBlank { null } ?: response?.currentStage.orEmpty(), isChoice)
-                else -> repo.start()
+                else -> repo.openLesson(sessionId, reviewLessonId)
             }
             if (restart) {
                 sessionId = null
