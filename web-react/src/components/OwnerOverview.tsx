@@ -8,7 +8,16 @@ type Day = {
   ai_calls: number; ai_priced: number; ai_credits: number;
 };
 
+type TransferGroup = {
+  variant: "control" | "offer";
+  learners: number; purchasers: number; day_seven_returns: number;
+  free_started: number; free_completed: number;
+  voice_calls: number; voice_priced: number; voice_credits: number;
+};
+
 type Overview = {
+  premium_transfer?: TransferGroup[];
+  premium_transfer_enabled?: boolean;
   profiles: number; accounts: number; active: number; premium: number;
   tracking_since: string;
   retention: { d1: number; d1_base: number; d7: number; d7_base: number };
@@ -33,6 +42,35 @@ function Retention({ day, count, base }: { day: number; count: number; base: num
     <dd>{base ? percent.format(count / base) : "Нет данных"}</dd>
     <small>{base ? count + " из " + base : "Нет подходящих профилей"}</small>
   </div>;
+}
+
+function TransferReport({ groups, enabled }: { groups: TransferGroup[]; enabled: boolean }) {
+  if (!groups.length) return <p>Premium после упражнения · {enabled
+    ? "Идёт набор участников. Первые результаты появятся через 8 суток после включения первого участника."
+    : "Эксперимент выключен. Завершённых наблюдений пока нет."}</p>;
+  const rate = (count: number, total: number) => total
+    ? percent.format(count / total) + " · " + count + " из " + total : "Нет данных";
+  return <section aria-label="Эксперимент Premium">
+    <div className="owner-tools"><h3>Premium после упражнения</h3><span>За всё время · {enabled ? "Идёт набор" : "Набор остановлен"}</span></div>
+    <p>Сравниваем участников через 8 суток после распределения. Покупки, уроки и расходы учитываем за первые 7 суток. Период графика на это сравнение не влияет.</p>
+    <div className="owner-split">
+      {(["control", "offer"] as const).map(variant => {
+        const group = groups.find(item => item.variant === variant);
+        return <section key={variant}>
+          <h3>{variant === "control" ? "Без предложения" : "С предложением"}</h3>
+          {group?.learners ? <dl className="owner-finance">
+            <div><dt>Участники</dt><dd>{number.format(group.learners)}</dd></div>
+            <div><dt>Купили подписку</dt><dd>{rate(group.purchasers, group.learners)}</dd></div>
+            <div><dt>Завершили бесплатный урок среди начавших</dt><dd>{rate(group.free_completed, group.free_started)}</dd></div>
+            <div><dt>Вернулись на 7-й день</dt><dd>{rate(group.day_seven_returns, group.learners)}</dd></div>
+            <div><dt>Известные расходы на голос</dt><dd>{group.voice_priced ? number.format(group.voice_credits) + " кр." : "Нет данных"}</dd></div>
+            <div><dt>Запросы с известной ценой</dt><dd>{group.voice_priced} из {group.voice_calls}</dd></div>
+          </dl> : <p>Пока нет участников с полным периодом наблюдения.</p>}
+        </section>;
+      })}
+    </div>
+    <p>Распределение по группам не подтверждает просмотр предложения. Одна голосовая проверка может включать несколько запросов AI.</p>
+  </section>;
 }
 
 function Report({ data }: { data: Overview }) {
@@ -74,6 +112,7 @@ function Report({ data }: { data: Overview }) {
         <p>Считаем возврат через 1 и 7 дней после первого учебного события. Учитываем тех, у кого день возврата попал в выбранный период и уже завершился.</p>
       </section>
     </div>
+    {data.premium_transfer && <TransferReport groups={data.premium_transfer} enabled={Boolean(data.premium_transfer_enabled)} />}
     <div className="owner-tools">
       <h3>Динамика</h3><span>{first} — {last} · UTC</span>
     </div>

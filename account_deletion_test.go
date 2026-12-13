@@ -27,6 +27,9 @@ func TestWebDeleteAccount(t *testing.T) {
 		if _, err := store.getOrCreateUser(id, login); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := store.db.Exec(`INSERT INTO premium_transfer_outcomes VALUES (?,1,0,0,0,0)`, id); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := store.db.Exec(`INSERT INTO habit_days (telegram_id, habit_date, updated_at) VALUES (?, '2026-12-03', '')`, id); err != nil {
 			t.Fatal(err)
 		}
@@ -63,15 +66,18 @@ func TestWebDeleteAccount(t *testing.T) {
 		}
 	}
 	assertRows("habit_days", "telegram_id", userID, 1)
+	assertRows("premium_transfer_outcomes", "telegram_id", userID, 1)
 	assertRows("web_accounts", "user_id", userID, 1)
 	if _, err := store.db.Exec(`DROP TRIGGER reject_account_delete`); err != nil {
 		t.Fatal(err)
 	}
 	remove(cookie, password, http.StatusOK)
 	assertRows("habit_days", "telegram_id", userID, 0)
+	assertRows("premium_transfer_outcomes", "telegram_id", userID, 0)
 	assertRows("users", "telegram_id", userID, 0)
 	assertRows("web_accounts", "user_id", userID, 0)
 	assertRows("habit_days", "telegram_id", 456, 1)
+	assertRows("premium_transfer_outcomes", "telegram_id", 456, 1)
 	create(userID, "delete_me")
 	remove(cookie, password, http.StatusUnauthorized)
 	assertRows("web_accounts", "user_id", userID, 1)

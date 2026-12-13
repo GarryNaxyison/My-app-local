@@ -37,6 +37,13 @@ func TestOwnerOverview(t *testing.T) {
 		}
 	}
 	data := check(200)
+	if data["premium_transfer_enabled"] != false || len(data["premium_transfer"].([]any)) != 0 {
+		t.Fatal("unexpected default Premium experiment status")
+	}
+	api.cfg.PremiumTransferExperiment = true
+	if check(200)["premium_transfer_enabled"] != true {
+		t.Fatal("missing experiment status")
+	}
 	if data["accounts"] != 1.0 || data["active"] != 1.0 || data["premium"] != 0.0 {
 		t.Fatal(data)
 	}

@@ -51,3 +51,28 @@ func recordPremiumTransferPurchase(ctx context.Context, storage store, userID in
 		log.Printf("Could not record Premium experiment purchase: %v", err)
 	}
 }
+
+type transferDelta struct {
+	Started, Completed, Calls, Priced int
+	Credits                           float64
+}
+
+// Keep only account-level flags and the known portion of voice costs.
+// A completed lesson requires a free start inside the observation window.
+func (s *sqliteStore) recordTransferOutcome(id int64, now time.Time, d transferDelta) {
+	_, err := s.db.Exec(`INSERT INTO premium_transfer_outcomes
+ (telegram_id,free_started,free_completed,voice_calls,voice_priced,voice_credits)
+ SELECT telegram_id,?3,0,?5,?6,?7 FROM learning_events
+ WHERE telegram_id=?1 AND event_id='premium-transfer-v1'
+ AND julianday(?2)>=julianday(created_at) AND julianday(?2)<julianday(created_at)+7
+ ON CONFLICT(telegram_id) DO UPDATE SET
+ free_started=max(free_started,excluded.free_started),
+ free_completed=max(free_completed,free_started * ?4),
+ voice_calls=voice_calls+excluded.voice_calls,
+ voice_priced=voice_priced+excluded.voice_priced,
+ voice_credits=voice_credits+excluded.voice_credits`,
+		id, formatDBTime(now), d.Started, d.Completed, d.Calls, d.Priced, d.Credits)
+	if err != nil {
+		log.Print("Premium experiment outcome not recorded")
+	}
+}

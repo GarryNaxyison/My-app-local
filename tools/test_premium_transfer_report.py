@@ -26,8 +26,19 @@ class PremiumTransferReportTest(unittest.TestCase):
                 db.execute("INSERT INTO learning_events VALUES (?, ?, ?, ?, ?)",
                            (user, event, stage, format_, (start + timedelta(days=day)).isoformat()))
             result = report(db, start + timedelta(days=8))
+            db.execute("""CREATE TABLE premium_transfer_outcomes
+                (telegram_id, free_started, free_completed, voice_calls, voice_priced, voice_credits)""")
+            db.execute("INSERT INTO premium_transfer_outcomes VALUES (1, 1, 1, 3, 2, 0.25)")
+            current = report(db, start + timedelta(days=8))
+            self.assertEqual(current["control"]["free_completion_rate"], 1)
+            self.assertEqual(current["control"]["voice_calls"], 3)
+            self.assertEqual(current["control"]["voice_priced"], 2)
+            self.assertEqual(current["control"]["voice_credits"], 0.25)
+            self.assertIsNone(current["offer"]["voice_credits"])
         self.assertEqual(result["control"], {
             "learners": 1, "purchasers": 1, "day_seven_returns": 1,
+            "free_started": 0, "free_completed": 0, "free_completion_rate": None,
+            "voice_calls": 0, "voice_priced": 0, "voice_credits": None,
             "recorded_voice_retries": 1, "purchase_rate": 1, "day_seven_return_rate": 1,
         })
         self.assertEqual(result["offer"]["learners"], 1)

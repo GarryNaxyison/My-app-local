@@ -371,6 +371,16 @@ func (s *sqliteStore) init() error {
             amount INTEGER NOT NULL CHECK(amount > 0)
         )`,
 		`CREATE INDEX IF NOT EXISTS owner_payment_day ON owner_payments(day)`,
+		`CREATE TABLE IF NOT EXISTS premium_transfer_outcomes (
+            telegram_id INTEGER PRIMARY KEY,
+            free_started INTEGER NOT NULL,
+            free_completed INTEGER NOT NULL,
+            voice_calls INTEGER NOT NULL,
+            voice_priced INTEGER NOT NULL,
+            voice_credits REAL NOT NULL
+        )`,
+		`CREATE INDEX IF NOT EXISTS premium_enrollments ON learning_events(created_at)
+            WHERE event_id='premium-transfer-v1'`,
 		`CREATE TABLE IF NOT EXISTS owner_ai_daily (
             day TEXT PRIMARY KEY,
             calls INTEGER NOT NULL,
@@ -1671,15 +1681,25 @@ func (s *sqliteStore) resetLearningState(telegramID int64) error {
 }
 
 func (s *sqliteStore) saveLesson(telegramID int64, prompt string) error {
-	return s.updateUser(telegramID, func(user *userState) {
+	now := time.Now().UTC()
+	var free bool
+	err := s.updateUser(telegramID, func(user *userState) {
+		free = !user.isPremium(now) && strings.TrimSpace(prompt) != ""
 		user.Mode = "lesson"
 		user.LastLessonPrompt = prompt
 		user.LessonHistory = trimLessonHistory(append(user.LessonHistory, prompt))
 	})
+	if err == nil && free {
+		s.recordTransferOutcome(telegramID, now, transferDelta{Started: 1})
+	}
+	return err
 }
 
 func (s *sqliteStore) completeLesson(telegramID int64) error {
-	return s.updateUser(telegramID, func(user *userState) {
+	now := time.Now().UTC()
+	var free bool
+	err := s.updateUser(telegramID, func(user *userState) {
+		free = !user.isPremium(now) && strings.TrimSpace(user.LastLessonPrompt) != ""
 		if strings.TrimSpace(user.LastLessonPrompt) != "" {
 			user.LessonCount++
 			user.LessonsToday++
@@ -1688,6 +1708,10 @@ func (s *sqliteStore) completeLesson(telegramID int64) error {
 		user.Mode = "idle"
 		user.LastLessonPrompt = ""
 	})
+	if err == nil && free {
+		s.recordTransferOutcome(telegramID, now, transferDelta{Completed: 1})
+	}
+	return err
 }
 
 func (s *sqliteStore) nextTutorLesson(user userState, factory tutorLessonFactory) (tutorLesson, error) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"log"
@@ -29,7 +30,13 @@ type routerUsage struct {
 	Cost    json.RawMessage `json:"cost"`
 }
 
-func (c *openRouterClient) recordUsage(usage *routerUsage) {
+type voiceAccountKey struct{}
+
+func voiceUsageContext(ctx context.Context, id int64) context.Context {
+	return context.WithValue(ctx, voiceAccountKey{}, id)
+}
+
+func (c *openRouterClient) recordUsage(ctx context.Context, usage *routerUsage) {
 	if c.metrics == nil {
 		return
 	}
@@ -39,6 +46,9 @@ func (c *openRouterClient) recordUsage(usage *routerUsage) {
 	if usage != nil && json.Unmarshal(usage.Cost, &cost) == nil && cost != nil && *cost >= 0 {
 		credits = *cost
 		priced = 1
+	}
+	if id, ok := ctx.Value(voiceAccountKey{}).(int64); ok {
+		c.metrics.recordTransferOutcome(id, time.Now().UTC(), transferDelta{Calls: 1, Priced: priced, Credits: credits})
 	}
 	_, err := c.metrics.db.Exec(`INSERT INTO owner_ai_daily(day,calls,priced,credits)
  VALUES(?,1,?,?) ON CONFLICT(day) DO UPDATE SET

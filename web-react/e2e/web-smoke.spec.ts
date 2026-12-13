@@ -2756,6 +2756,9 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
       accounts: 123 + calls++, premium: 8, active: 15, profiles: 208,
       tracking_since: "2026-12-01T11:00:00Z",
       retention: { d1: 1, d1_base: 4, d7: 0, d7_base: 0 },
+      premium_transfer_enabled: false,
+      premium_transfer: length === 30 ? [] : [{ variant: "offer", learners: 4, purchasers: 1, day_seven_returns: 2,
+        free_started: 3, free_completed: 2, voice_calls: 5, voice_priced: 3, voice_credits: 0.125 }],
       days: Array.from({length}, (_, i) => ({
         date: "2026-12-" + String(i+1).padStart(2,"0"), new: i, events: i*4, active: i,
         payments: 1, rub_kopecks: 12345, stars: 0, ai_calls: 2, ai_priced: 1, ai_credits: 0.000001,
@@ -2774,10 +2777,16 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await expect(panel).toContainText("25");
   await expect(panel).toContainText("Нет данных");
   await expect(panel).toContainText("7 из 14");
+  await expect(panel).toContainText("66,7");
+  await expect(panel).toContainText("0,125");
+  await expect(panel).toContainText("3 из 5");
+  await expect(panel).toContainText("Пока нет участников с полным периодом наблюдения");
   await panel.getByText("По дням", {exact:true}).click();
   await panel.screenshot({ path: testInfo.outputPath("owner-panel.png"), animations: "disabled", scale: "css" });
   await panel.getByRole("button", {name:"30 дней"}).click();
   await expect(panel.locator("tbody tr")).toHaveCount(30);
+  await expect(panel).toContainText("Эксперимент выключен");
+  await expect(panel).not.toContainText("С предложением");
   await panel.getByRole("button", {name:"Участники"}).click();
   await expect(panel.getByRole("img")).toHaveAccessibleName(/Участники/);
   await panel.getByRole("button", {name:"Кредиты AI"}).click();

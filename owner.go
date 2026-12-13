@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -63,6 +65,7 @@ func (api *webAPI) handleOwnerOverview(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 500, "Overview unavailable")
 		return
 	}
+	report.TransferEnabled = api.cfg.PremiumTransferExperiment
 	writeJSON(w, 200, report)
 }
 
@@ -73,14 +76,32 @@ type ownerRetention struct {
 	D7     int `json:"d7"`
 }
 
+//go:embed tools/premium-transfer.sql
+var transferReportSQL string
+
+type ownerTransfer struct {
+	Variant    string  `json:"variant"`
+	Learners   int     `json:"learners"`
+	Purchasers int     `json:"purchasers"`
+	Returns    int     `json:"day_seven_returns"`
+	Retries    int     `json:"recorded_voice_retries"`
+	Started    int     `json:"free_started"`
+	Completed  int     `json:"free_completed"`
+	Calls      int     `json:"voice_calls"`
+	Priced     int     `json:"voice_priced"`
+	Credits    float64 `json:"voice_credits"`
+}
+
 type ownerReport struct {
-	Accounts      int            `json:"accounts"`
-	Profiles      int            `json:"profiles"`
-	Premium       int            `json:"premium"`
-	Active        int            `json:"active"`
-	TrackingSince string         `json:"tracking_since"`
-	Days          []ownerDay     `json:"days"`
-	Retention     ownerRetention `json:"retention"`
+	TransferEnabled bool            `json:"premium_transfer_enabled"`
+	Transfer        []ownerTransfer `json:"premium_transfer"`
+	Accounts        int             `json:"accounts"`
+	Profiles        int             `json:"profiles"`
+	Premium         int             `json:"premium"`
+	Active          int             `json:"active"`
+	TrackingSince   string          `json:"tracking_since"`
+	Days            []ownerDay      `json:"days"`
+	Retention       ownerRetention  `json:"retention"`
 }
 
 func (s *sqliteStore) ownerReport(ctx context.Context, start, end string, now time.Time) (ownerReport, error) {
@@ -155,5 +176,22 @@ func (s *sqliteStore) ownerReport(ctx context.Context, start, end string, now ti
 		}
 		report.Days = append(report.Days, d)
 	}
-	return report, rows.Err()
+	if err := rows.Err(); err != nil {
+		return report, err
+	}
+	groups, err := tx.QueryContext(ctx, transferReportSQL, formatDBTime(now))
+	if err != nil {
+		return report, err
+	}
+	defer groups.Close()
+	report.Transfer = []ownerTransfer{}
+	for groups.Next() {
+		var g ownerTransfer
+		if err := groups.Scan(&g.Variant, &g.Learners, &g.Purchasers, &g.Returns, &g.Retries, &g.Started, &g.Completed, &g.Calls, &g.Priced, &g.Credits); err != nil {
+			return report, err
+		}
+		g.Variant = strings.TrimPrefix(g.Variant, "premium_transfer_")
+		report.Transfer = append(report.Transfer, g)
+	}
+	return report, groups.Err()
 }

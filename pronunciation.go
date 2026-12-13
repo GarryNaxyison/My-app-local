@@ -152,7 +152,7 @@ func (b *bot) transcribeLearningVoice(ctx context.Context, user userState, audio
 	if strings.TrimSpace(expected) != "" {
 		prompt = "The learner is repeating a short " + language.NativeName + " phrase. Transcribe exactly what they actually said. Do not correct toward the expected phrase. Keep missing, unclear, or mispronounced words as you hear them."
 	}
-	return b.openrouter.transcribeAudioDetailed(ctx, b.cfg.OpenRouterSTTModel, audioBytes, format, language.Code, prompt)
+	return b.openrouter.transcribeAudioDetailed(voiceUsageContext(ctx, user.TelegramID), b.cfg.OpenRouterSTTModel, audioBytes, format, language.Code, prompt)
 }
 
 func (b *bot) buildPronunciationAssessment(ctx context.Context, user userState, expected string, transcription audioTranscription, mode pronunciationMode) pronunciationAssessment {
@@ -165,7 +165,7 @@ func (b *bot) buildPronunciationAssessment(ctx context.Context, user userState, 
 	if model == "" {
 		model = "openai/gpt-6-luna"
 	}
-	raw, err := b.openrouter.completeWithModel(ctx, model, pronunciationCoachPrompt(report), 0.1, 700)
+	raw, err := b.openrouter.completeWithModel(voiceUsageContext(ctx, user.TelegramID), model, pronunciationCoachPrompt(report), 0.1, 700)
 	if err != nil {
 		return assessment
 	}
@@ -186,7 +186,7 @@ func (b *bot) assessPronunciationFromAudio(ctx context.Context, user userState, 
 	}
 	language := userLearningLanguage(user)
 	interfaceLanguage := userInterfaceLanguage(user)
-	raw, err := b.openrouter.completeAudioWithModel(ctx, model, audioBytes, format, pronunciationAudioSystemPrompt(), pronunciationAudioUserPrompt(user, language, interfaceLanguage, expected, mode), 0.05, 1100)
+	raw, err := b.openrouter.completeAudioWithModel(voiceUsageContext(ctx, user.TelegramID), model, audioBytes, format, pronunciationAudioSystemPrompt(), pronunciationAudioUserPrompt(user, language, interfaceLanguage, expected, mode), 0.05, 1100)
 	if err != nil {
 		return pronunciationAssessment{}, audioTranscription{}, false
 	}
