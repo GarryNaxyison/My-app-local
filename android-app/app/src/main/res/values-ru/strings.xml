@@ -927,4 +927,10 @@
     <string name="speech_expected">Нужный звук · %1$s</string>
     <string name="speech_repeat_word">Отработать «%1$s»</string>
     <string name="speech_sample_cost">Прослушивание образца расходует одну голосовую попытку.</string>
+    <string name="plans_load_failed">Не удалось загрузить тарифы.</string>
+    <string name="plan_valid_until">Действует до %1$s</string>
+    <string name="plan_left_today">Осталось сегодня</string>
+    <string name="plan_excluded">Не входит в тариф</string>
+    <string name="plan_price_unknown">Цена недоступна</string>
+    <string name="tutor_send_again">Не удалось проверить ответ. Отправьте его ещё раз.</string>
 </resources>

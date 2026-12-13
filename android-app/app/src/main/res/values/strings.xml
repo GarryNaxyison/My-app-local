@@ -930,4 +930,10 @@
     <string name="speech_expected">Target sound · %1$s</string>
     <string name="speech_repeat_word">Practise “%1$s”</string>
     <string name="speech_sample_cost">Playing the example uses one voice attempt.</string>
+    <string name="plans_load_failed">Could not load plans.</string>
+    <string name="plan_valid_until">Active until %1$s</string>
+    <string name="plan_left_today">Remaining today</string>
+    <string name="plan_excluded">Not included</string>
+    <string name="plan_price_unknown">Price unavailable</string>
+    <string name="tutor_send_again">Your answer was not checked. Please send it again.</string>
 </resources>

@@ -107,8 +107,8 @@ func TestAITutorCheckerRequiresExplicitValidDecision(t *testing.T) {
 		{name: "null", raw: `null`, want: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := aiTutorCheckerAccepted(test.raw); got != test.want {
-				t.Fatalf("aiTutorCheckerAccepted(%q) = %v, want %v", test.raw, got, test.want)
+			if got, _ := aiTutorCheckerDecision(test.raw); got != test.want {
+				t.Fatalf("aiTutorCheckerDecision(%q) = %v, want %v", test.raw, got, test.want)
 			}
 		})
 	}
@@ -433,6 +433,40 @@ func TestAITutorSubmitRetellUsesAIChecker(t *testing.T) {
 	}
 	if ai.calls != 1 {
 		t.Fatalf("AI calls = %d", ai.calls)
+	}
+}
+
+func TestAITutorInvalidVerdictNeverGradesLearner(t *testing.T) {
+	store := newTestJSONStore(t)
+	lesson := aiTutorLessonRecord{ID: "lesson-1", LearningLanguage: "en", InterfaceLanguage: "ru", ExactLevel: "A1", LevelBand: "A1-A2", Status: aiTutorStatusApproved, Payload: validAITutorLessonPayloadForTest()}
+	if err := store.saveAITutorLesson(lesson); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.createAITutorSession(aiTutorSessionRecord{ID: "session-1", TelegramID: 9, LessonID: lesson.ID, Surface: "web", CurrentStage: aiTutorStageRetell, Status: aiTutorSessionActive}); err != nil {
+		t.Fatal(err)
+	}
+	user := userState{TelegramID: 9, InterfaceLanguage: "ru", LearningLanguage: "en", Level: "A1"}
+	ai := &fakeAITutorClient{responses: []string{`not json`, `{"message":"Good"}`, `{"ok":"yes"}`, `{"ok":true,"correct":false}`, `{"correct":true}`}}
+	engine := newAITutorEngine(store, ai)
+	input := aiTutorSubmitInput{Stage: aiTutorStageRetell, Text: "Mia went shopping."}
+	for i := 0; i < 4; i++ {
+		if _, err := engine.Submit(context.Background(), user, "session-1", input); err == nil {
+			t.Fatalf("invalid verdict %d was graded", i)
+		}
+		if len(store.aiTutorAnswers) != 0 {
+			t.Fatal("stored a model failure as a learner answer")
+		}
+	}
+	result, err := engine.Submit(context.Background(), user, "session-1", input)
+	if err != nil || !result.Feedback.OK || result.Session.CurrentStage == aiTutorStageRetell || len(store.aiTutorAnswers) != 1 {
+		t.Fatalf("retry failed: %v", err)
+	}
+}
+
+func TestAITutorFeedbackDoesNotRepeatSameAdvice(t *testing.T) {
+	raw := `{"ok":false,"message":"Add a reason.","tip_interface":" Add a reason. ","recommendations_interface":["Add a reason.","Use because."]}`
+	if got := aiTutorCheckerFeedbackMessage(aiTutorStageProduction, raw); got != "Add a reason. Use because." {
+		t.Fatal(got)
 	}
 }
 

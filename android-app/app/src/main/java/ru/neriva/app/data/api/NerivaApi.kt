@@ -479,7 +479,7 @@ data class LeaderboardResponse(
 @kotlinx.serialization.Serializable
 data class PremiumPlansResponse(
     val plans: List<PremiumPlan>? = null,
-    @kotlinx.serialization.SerialName("yookassa_enabled") val yookassaEnabled: Boolean = false,
+    @kotlinx.serialization.SerialName("enabled") val yookassaEnabled: Boolean = false,
 )
 
 @kotlinx.serialization.Serializable

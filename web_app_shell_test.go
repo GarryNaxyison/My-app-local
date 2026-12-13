@@ -235,7 +235,7 @@ func TestReactFrontendPremiumAndTutorCopyRegressions(t *testing.T) {
 	}
 	for _, forbidden := range []string{
 		`heroLevel} ? ${heroTopic`,
-		`disabled={!canPay || busy === "premium-plans"}`,
+		`const canPay = !isFree;`,
 		`Listening and pronunciation`,
 		`AI Tutor, listening, pronunciation`,
 		`Write your own answer using the lesson words.`,
@@ -473,8 +473,8 @@ func TestReactPremiumPlansUseLandingPricingCopy(t *testing.T) {
 		`plan.note`,
 		`platinum_year_title`,
 		`AI Tutor с максимальными дневными лимитами, глубокими ролевыми сценариями, интенсивным повторением и максимальной практикой голоса и произношения.`,
-		`голос в текст и перевод услышанного`,
-		`перевод текста с картинки`,
+		`premiumPlanTextList(plan.features)`,
+		`premiumPlanTextList(plan.locked_features)`,
 		`Словарь ошибок, заметки, XP, серия дней и расширенные дневные лимиты`,
 		`Лучший режим для поездки, работы, экзамена или плотного темпа`,
 	} {

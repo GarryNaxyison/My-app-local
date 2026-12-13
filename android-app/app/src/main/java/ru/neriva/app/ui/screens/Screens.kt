@@ -1034,33 +1034,6 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
     }
 }
 
-// ---- Premium ----
-
-@Composable
-fun PremiumScreen(navController: androidx.navigation.NavHostController) {
-    val app = NERIVAApp.instance
-    var plans by remember { mutableStateOf<List<PremiumPlan>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { try { plans = app.sessionRepo.getPremiumPlans().plans ?: emptyList() } catch (_: Exception) {} finally { loading = false } }
-
-    ScreenScaffold(stringResource(R.string.premium), navController) { padding ->
-        if (loading) { Box(Modifier.padding(padding).fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }
-        else LazyColumn(Modifier.padding(padding).fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(plans) { plan ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (plan.current) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(plan.title ?: plan.product, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        plan.body?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        Spacer(Modifier.height(8.dp))
-                        plan.features.take(4).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                        plan.rubPrice?.let { Text("$it RUB", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ---- Settings ----
 
 @OptIn(ExperimentalMaterial3Api::class)

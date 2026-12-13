@@ -1721,6 +1721,10 @@ func (api *webAPI) handleAITutorAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := api.bot.aiTutorEngine().Submit(r.Context(), user, req.SessionID, aiTutorSubmitInput{Stage: req.Stage, Text: req.Text, Choice: req.Choice})
+	if errors.Is(err, errTutorVerdictUnavailable) {
+		writeAPIErrorCode(w, http.StatusBadGateway, "tutor_verdict_unavailable", tutorVerdictMessage(user))
+		return
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return

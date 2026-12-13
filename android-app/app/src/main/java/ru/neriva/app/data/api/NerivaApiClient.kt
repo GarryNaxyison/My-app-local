@@ -94,14 +94,16 @@ object NerivaApiClient {
             .build()
     }
 
+    internal val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+        // Go encodes absent slices as null. Use the declared defaults on optional fields.
+        coerceInputValues = true
+    }
+
     /** Build a Retrofit API backed by [cookieJar]. */
     fun create(baseUrl: String, cookieJar: PersistentCookieJar): NerivaApi {
-        val json = Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-            encodeDefaults = true
-        }
-
         val client = buildClient(cookieJar)
 
         return Retrofit.Builder()

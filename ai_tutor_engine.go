@@ -209,7 +209,10 @@ func (e *aiTutorEngine) Submit(ctx context.Context, user userState, sessionID st
 		if err != nil {
 			return aiTutorResult{}, err
 		}
-		checkOK := aiTutorCheckerAccepted(checkRaw)
+		checkOK, valid := aiTutorCheckerDecision(checkRaw)
+		if !valid {
+			return aiTutorResult{}, errTutorVerdictUnavailable
+		}
 		if err := e.store.saveAITutorAnswer(aiTutorAnswerRecord{
 			SessionID:    session.ID,
 			Stage:        current,
@@ -303,44 +306,55 @@ func (e *aiTutorEngine) Submit(ctx context.Context, user userState, sessionID st
 	}, nil
 }
 
-func aiTutorCheckerAccepted(raw string) bool {
+var errTutorVerdictUnavailable = errors.New("The tutor could not check this answer. Please send it again.")
+
+func tutorVerdictMessage(user userState) string {
+	if normalizeInterfaceLanguage(user.InterfaceLanguage) == "ru" {
+		return "Репетитор не смог проверить ответ. Отправьте его ещё раз."
+	}
+	return errTutorVerdictUnavailable.Error()
+}
+
+// A broken checker response is not evidence that the learner was wrong.
+func aiTutorCheckerDecision(raw string) (accepted, valid bool) {
 	var data map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &data); err != nil || data == nil {
-		return false
+	if err := json.Unmarshal([]byte(raw), &data); err != nil {
+		return false, false
 	}
 	for _, key := range []string{"ok", "correct"} {
 		if value, exists := data[key]; exists {
-			if accepted, ok := value.(bool); ok {
-				return accepted
+			decision, ok := value.(bool)
+			if !ok || (valid && decision != accepted) {
+				return false, false
 			}
+			accepted, valid = decision, true
 		}
 	}
-	return false
+	return accepted, valid
 }
 
 func aiTutorCheckerFeedbackMessage(stage string, raw string) string {
 	var data map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &data); err != nil {
+	if err := json.Unmarshal([]byte(raw), &data); err != nil {
 		return "Checked."
 	}
-	candidates := []string{"message", "feedback_interface", "advice_interface", "tip_interface", "corrected_answer_target", "corrected_version_target"}
 	parts := make([]string, 0, 4)
-	for _, key := range candidates {
-		if value, ok := data[key].(string); ok {
-			if trimmed := strings.TrimSpace(value); trimmed != "" {
-				parts = append(parts, trimmed)
-			}
+	seen := make(map[string]bool)
+	add := func(value any) {
+		text, _ := value.(string)
+		text = strings.TrimSpace(text)
+		if text != "" && !seen[text] {
+			seen[text] = true
+			parts = append(parts, text)
 		}
 	}
+	for _, key := range []string{"message", "feedback_interface", "advice_interface", "tip_interface", "corrected_answer_target", "corrected_version_target"} {
+		add(data[key])
+	}
 	if stage == aiTutorStageProduction {
-		if recommendations, ok := data["recommendations_interface"].([]any); ok {
-			for _, item := range recommendations {
-				if value, ok := item.(string); ok {
-					if trimmed := strings.TrimSpace(value); trimmed != "" {
-						parts = append(parts, trimmed)
-					}
-				}
-			}
+		recommendations, _ := data["recommendations_interface"].([]any)
+		for _, item := range recommendations {
+			add(item)
 		}
 	}
 	if len(parts) == 0 {

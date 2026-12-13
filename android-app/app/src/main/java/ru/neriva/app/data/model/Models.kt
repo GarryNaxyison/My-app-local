@@ -119,8 +119,8 @@ data class PremiumPlan(
     @SerialName("locked_features") val lockedFeatures: List<String> = emptyList(),
     val note: String? = null,
     @SerialName("days_label") val daysLabel: String? = null,
-    @SerialName("rub_price") val rubPrice: String? = null,
-    @SerialName("stars_price") val starsPrice: String? = null,
+    @SerialName("rub_price") val rubPrice: Int? = null,
+    @SerialName("stars_price") val starsPrice: Int? = null,
 )
 
 // ---- AI Tutor ----

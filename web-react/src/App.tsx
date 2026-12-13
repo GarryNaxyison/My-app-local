@@ -2026,7 +2026,7 @@ export function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardMeta, setLeaderboardMeta] = useState<LeaderboardMeta>({ language: "", languageName: "" });
   const [leaderboardLanguage, setLeaderboardLanguage] = useState("global");
-  const [premiumPlans, setPremiumPlans] = useState<PremiumPlan[]>([]);
+  const [premiumPlans, setPremiumPlans] = useState<PremiumPlan[] | null>(null);
   const [payment, setPayment] = useState<PaymentState | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<PaymentNotice | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<PaymentHistoryItem[]>([]);
@@ -3283,7 +3283,7 @@ export function App() {
     const payload = await runAction("premium-plans", () => api<ApiRecord>("/api/premium/plans"));
     if (!payload) return;
     const record = getRecord(payload);
-    setPremiumPlans(Array.isArray(record.plans) ? (record.plans as PremiumPlan[]) : session?.premium_plans || []);
+    setPremiumPlans(Array.isArray(record.plans) ? (record.plans as PremiumPlan[]) : []);
     setView("premium");
   };
 
@@ -3435,6 +3435,7 @@ export function App() {
       await logout();
       clearOfflineOwner();
     } finally {
+      setPremiumPlans(null);
       setSession(null);
       location.replace(appLoginPath);
     }
@@ -3674,7 +3675,7 @@ export function App() {
     leaderboardLanguage,
     setLeaderboardLanguage,
     loadLeaderboard,
-    premiumPlans: premiumPlans.length ? premiumPlans : session.premium_plans || [],
+    premiumPlans: premiumPlans ?? session.premium_plans ?? [],
     loadPremiumPlans,
     paymentHistory,
     setPayment,
@@ -8678,19 +8679,34 @@ function PremiumView({ user, premiumPlans, loadPremiumPlans, paymentHistory, bus
   }, [user.interface_language]);
   const plans = premiumPlanCatalog(premiumPlans, copy);
   const premiumUntil = asText(user.premium_until, "");
-  const currentPlan = asText(user.plan, "");
-  const displayPlan = currentPlan || copy("base_plan", "Basic");
-  const isPremiumActive = Boolean(user.premium);
+  const tier = currentUserPlanKey(user);
+  const matches = plans.filter(plan => premiumPlanIsCurrent(plan, user));
+  const explicit = matches.filter(plan => plan.current || plan.active || plan.is_current);
+  const selected = explicit.length ? explicit : matches;
+  const ru = user.interface_language === "ru";
+  const allowances = [
+    { label: ru ? "Осталось уроков сегодня" : "Lessons left today", used: user.lessons_today, limit: user.lesson_limit },
+    { label: ru ? "Осталось тренировок сегодня" : "Practice sessions left today", used: user.practice_today, limit: user.practice_limit },
+    { label: copy("voice_remaining_today", "Voice submissions left today"), used: user.voice_today, limit: user.voice_limit },
+  ];
   return (
     <div className="premium-grid-v2">
       <section className="v2-panel premium-status-v2">
         <span className="eyebrow">{copy("current_plan", "Current plan")}</span>
-        <h2>{isPremiumActive ? copy("premium", "Premium") : copy("base_plan", "Basic")}</h2>
+        <h2>{tier === "platinum" ? "Platinum" : tier === "premium" ? copy("premium", "Premium") : copy("base_plan", "Basic")}</h2>
+        {!premiumPlans.length && busy !== "premium-plans" && (
+          <div>
+            <p>{ru ? "Цены временно недоступны." : "Prices are temporarily unavailable."}</p>
+            <Button onClick={() => void loadPremiumPlans()}>{ru ? "Обновить цены" : "Reload prices"}</Button>
+          </div>
+        )}
         <div className="premium-status-v2__meta">
-          <p>
-            <span>{copy("tariff", "Tariff")}</span>
-            <strong>{displayPlan}</strong>
-          </p>
+          {allowances.map(({ label, used, limit }) => limit != null && used != null && (
+            <p key={label}>
+              <span>{label}</span>
+              <strong>{limit > 0 ? `${Math.max(0, limit - Math.max(0, used))} / ${limit}` : ru ? "Не входит в тариф" : "Not included"}</strong>
+            </p>
+          ))}
           <p>
             <span>{copy("premium_until", "Premium until")}</span>
             <strong>{premiumUntil ? prettyDate(premiumUntil) : copy("not_active", "Not active")}</strong>
@@ -8699,8 +8715,11 @@ function PremiumView({ user, premiumPlans, loadPremiumPlans, paymentHistory, bus
       </section>
       {plans.map((plan) => {
         const isFree = premiumPlanIsFree(plan);
-        const isCurrent = premiumPlanIsCurrent(plan, user);
-        const canPay = !isFree;
+        const isCurrent = selected.length === 1 && selected[0] === plan;
+        const rub = Number(plan.rub_price);
+        const stars = Number(plan.stars_price);
+        const price = Number.isFinite(rub) && rub > 0 ? `${rub} RUB` : Number.isFinite(stars) && stars > 0 ? `${stars} Stars` : "";
+        const canPay = !isFree && Boolean(price);
         const planNote = cleanAppText(plan.note);
         return (
         <section className={cn("v2-panel plan-card-v2", isFree && "is-free", isCurrent && "is-current", premiumPlanIsPlatinum(plan) && "is-platinum")} key={plan.product} aria-current={isCurrent ? "true" : undefined}>
@@ -8712,7 +8731,7 @@ function PremiumView({ user, premiumPlans, loadPremiumPlans, paymentHistory, bus
               {copy("current_plan", "Current plan")}
             </span>
           ) : null}
-          <strong>{isFree ? copy("free_plan_price", "Included") : plan.rub_price ? `${plan.rub_price} RUB` : copy("available", "Available")}</strong>
+          <strong>{isFree ? copy("free_plan_price", "Included") : price || (ru ? "Цена недоступна" : "Price unavailable")}</strong>
           <p>{premiumPlanBody(plan, copy)}</p>
           <ul className="plan-features-v2">
             {premiumPlanFeatures(plan, copy).map((feature) => (
@@ -8723,9 +8742,9 @@ function PremiumView({ user, premiumPlans, loadPremiumPlans, paymentHistory, bus
             ))}
           </ul>
           {planNote && <p className="plan-note-v2">{planNote}</p>}
-          <Button variant={canPay ? "default" : "outline"} onClick={() => canPay && setPayment({ plan })} disabled={isFree || busy === "premium-plans"}>
+          <Button variant={canPay ? "default" : "outline"} onClick={() => canPay && setPayment({ plan })} disabled={!canPay || busy === "premium-plans"}>
             {canPay ? <CircleDollarSign size={18} /> : <ShieldCheck size={18} />}
-            {isCurrent ? copy("extend_plan", "Extend") : isFree ? copy("free_plan_price", "Included") : copy("payment_options", "Payment options")}
+            {isFree ? copy("free_plan_price", "Included") : matches.includes(plan) ? copy("extend_plan", "Extend") : copy("payment_options", "Payment options")}
           </Button>
         </section>
         );
@@ -9616,36 +9635,6 @@ function fallbackPlans(copy: (key: string, fallback: string) => string): Premium
       ],
       note: copy("free_plan_note", "Подходит для знакомства с продуктом без оплаты."),
       rub_price: "0",
-    },
-    {
-      product: "premium_month",
-      title: copy("premium_month_title", "Premium"),
-      tier: "premium",
-      label: copy("premium_plan_label", "Регулярная учеба"),
-      body: copy("premium_month_body", "The main mode for daily practice: AI Tutor, listening practice, pronunciation scoring, AI-guided tutor lessons, voice review, image tools, and expanded daily limits."),
-      features: [
-        copy("premium_feature_voice_text", "голос в текст и перевод услышанного"),
-        copy("premium_feature_image_text", "перевод текста с картинки"),
-        copy("premium_feature_context", "практика по контексту голоса или фото"),
-        copy("premium_feature_errors", "mistake dictionary, notes, XP, and streak"),
-      ],
-      note: copy("premium_plan_note", "Лучший выбор для стабильного ежедневного обучения."),
-      rub_price: "300",
-    },
-    {
-      product: "platinum_month",
-      title: copy("platinum_month_title", "Platinum"),
-      tier: "platinum",
-      label: copy("platinum_plan_label", "Интенсив"),
-      body: copy("platinum_month_body", "AI Tutor with maximum daily limits, deeper role-play practice, intensive review practice, and maximum voice and pronunciation practice."),
-      features: [
-        copy("platinum_feature_limits", "максимальные дневные лимиты"),
-        copy("platinum_feature_voice", "more voice or image-context practice"),
-        copy("platinum_feature_review", "intensive weak-spot review"),
-        copy("platinum_feature_priority", "best mode for dense daily study"),
-      ],
-      note: copy("platinum_plan_note", "Для поездки, работы, экзамена или очень плотного темпа."),
-      rub_price: "590",
     },
   ];
 }

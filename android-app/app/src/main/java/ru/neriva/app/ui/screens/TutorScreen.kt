@@ -79,7 +79,7 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "", re
             sessionId = result.session?.id ?: sessionId
             response = result
             lesson = result.lesson ?: result.nextStep?.lesson ?: lesson
-            if (input != null) answer = ""
+            if (input != null) answer = tutorDraftAfterCheck(answer, result.feedback?.ok)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -380,7 +380,7 @@ private fun TutorExercise(
         }
         AnimatedVisibility(loading) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (failed) {
-            Text(stringResource(R.string.try_again), color = colors.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(stringResource(R.string.tutor_send_again), color = colors.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }
@@ -431,3 +431,6 @@ private fun TutorPanel(content: @Composable ColumnScope.() -> Unit) {
 private fun TutorHeading(label: String) {
     Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 }
+
+internal fun tutorDraftAfterCheck(draft: String, accepted: Boolean?) =
+    if (accepted == true) "" else draft

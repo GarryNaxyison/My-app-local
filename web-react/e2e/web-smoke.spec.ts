@@ -5376,6 +5376,60 @@ test("phrasebook loads from session and save calls persistent API", async ({ pag
   await expect.poll(() => savedPhrase).toContain("Could you say that again");
 });
 
+test("Platinum shows the tier without guessing the purchased term", async ({ page }) => {
+  usePremiumSession({ plan: "Platinum", voice_today: 23, lessons_today: 2, practice_today: 5 });
+  await page.route("**/api/premium/plans", route => route.fulfill({ json: { plans: [
+    ...sessionPayload.premium_plans,
+    { product: "platinum_year", title: "Platinum 365", rub_price: 5000 },
+  ] } }));
+  await page.goto("/app/?view=premium");
+  await expect(page.locator(".plan-card-v2.is-platinum")).toHaveCount(2);
+  await expect(page.locator(".premium-status-v2 h2")).toHaveText("Platinum");
+  await expect(page.locator(".premium-status-v2__meta strong")).toContainText(["48 / 50", "195 / 200", "0 / 20"]);
+  await expect(page.locator(".plan-current-badge-v2")).toHaveCount(0);
+});
+
+test("premium offer without a price cannot open payment", async ({ page }) => {
+  await page.route("**/api/premium/plans", route => route.fulfill({ json: { plans: [
+    { product: "premium_month", title: "Missing price", rub_price: "0", stars_price: 0 },
+  ] } }));
+  await page.goto("/app/?view=premium");
+  const card = page.locator(".plan-card-v2").filter({ hasText: "Missing price" });
+  await expect(card.locator("button")).toBeDisabled();
+  await expect(card).not.toContainText("0 RUB");
+});
+
+test("empty premium catalog drops stale prices and retries", async ({ page }) => {
+  let restored = false;
+  await page.route("**/api/premium/plans", route => route.fulfill({ json: { plans: restored ? sessionPayload.premium_plans : [] } }));
+  await page.goto("/app/?view=premium");
+  const retry = page.locator(".premium-status-v2 button");
+  await expect(retry).toBeVisible({ timeout: 5000 });
+  await expect(page.locator(".plan-card-v2")).toHaveCount(1);
+  restored = true;
+  await retry.click();
+  await expect(page.locator(".plan-card-v2")).toHaveCount(3);
+  await expect(retry).toHaveCount(0);
+});
+
+test("tutor keeps the answer after an unavailable verdict", async ({ page }) => {
+  usePremiumSession();
+  await page.goto("/app/?view=tutor");
+  const submit = page.locator(".tutor-context-v2 .tutor-composer-v2 button").last();
+  await submit.click();
+  const input = page.locator(".tutor-context-v2 textarea");
+  await input.fill("My answer");
+  await page.route("**/api/ai-tutor/answer", route => route.fulfill({ status: 502, json: { error: { code: "tutor_verdict_unavailable", message: "Please send it again." } } }), { times: 1 });
+  const failed = page.waitForResponse(r => r.url().includes("/api/ai-tutor/answer") && r.status() === 502);
+  await submit.click();
+  await failed;
+  await expect(submit).toBeEnabled();
+  await expect(input).toHaveValue("My answer");
+  const retry = page.waitForRequest(r => r.url().includes("/api/ai-tutor/answer"));
+  await submit.click();
+  expect((await retry).postData()).toContain("My answer");
+});
+
 test("regression: paid Platinum subscription is marked as the current plan", async ({ page }) => {
   usePremiumSession({ plan: "Platinum 2026-07-12", premium_until: "2026-07-12T12:00:00Z" });
   await page.goto("/app/?view=premium");

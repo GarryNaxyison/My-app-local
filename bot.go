@@ -1133,6 +1133,9 @@ func (b *bot) startTutorLesson(ctx context.Context, chatID int64, user userState
 func (b *bot) handleAITutorText(ctx context.Context, chatID int64, user userState, text string) error {
 	sessionID := strings.TrimPrefix(user.Mode, modeAITutorPrefix)
 	result, err := b.aiTutorEngine().Submit(ctx, user, sessionID, aiTutorSubmitInput{Text: text})
+	if errors.Is(err, errTutorVerdictUnavailable) {
+		return b.telegram.sendMessageWithCopy(ctx, chatID, tutorVerdictMessage(user), ui(user))
+	}
 	if err != nil {
 		return b.telegram.sendMessageWithCopy(ctx, chatID, err.Error(), ui(user))
 	}
