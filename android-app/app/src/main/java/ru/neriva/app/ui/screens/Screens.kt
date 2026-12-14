@@ -200,11 +200,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                 Text(it)
                 correction?.let { target ->
                     OutlinedButton(
-                        onClick = {
-                            val entry = navController.currentBackStackEntry ?: return@OutlinedButton
-                            entry.savedStateHandle[LESSON_CORRECTION_KEY] = target
-                            navController.navigate(LESSON_CORRECTION_ROUTE) { launchSingleTop = true }
-                        },
+                        onClick = { navController.openPronunciation(target, LESSON_CORRECTION_ROUTE) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) { Text(stringResource(R.string.lesson_practice_correction)) }
                 }

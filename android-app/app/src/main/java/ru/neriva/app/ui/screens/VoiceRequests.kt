@@ -44,14 +44,23 @@ internal abstract class VoiceRequestState : RecordingViewModel() {
     }
 }
 
+internal data class ChatLine(
+    val role: String,
+    val text: String,
+    val modelPhrase: String? = null,
+    val question: String? = null,
+)
+
 internal class PracticeChatState : VoiceRequestState() {
     val input = mutableStateOf("")
-    val messages = mutableStateOf(listOf<Pair<String, String>>())
+    val messages = mutableStateOf(emptyList<ChatLine>())
     var replyAudio by mutableStateOf<String?>(null)
 
     private fun accept(text: String, response: PracticeMessage) {
         val reply = requireNotNull(response.message?.trim()?.takeIf(String::isNotEmpty))
-        messages.value = messages.value + listOf("user" to text, "ai" to reply)
+        val model = pronunciationTarget(response.correctionAudioText)
+        val question = pronunciationTarget(response.questionAudioText)?.takeUnless { it == model }
+        messages.value = messages.value + listOf(ChatLine("user", text), ChatLine("ai", reply, model, question))
         profile = response.user ?: profile
     }
 

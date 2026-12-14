@@ -95,7 +95,14 @@ fun NavHost(onThemeChange: (ru.neriva.app.ThemeManager.ThemeMode) -> Unit = {}, 
         }
         composable(Screen.Shadowing.route) { MainScaffold(navController, Screen.Shadowing.route) { ShadowingScreen(navController) } }
         composable(LESSON_CORRECTION_ROUTE) {
-            MainScaffold(navController, Screen.Lesson.route) { LessonCorrectionScreen(navController) }
+            MainScaffold(navController, Screen.Lesson.route) {
+                FeedbackPronunciationScreen(navController, ru.neriva.app.R.string.lesson_return_feedback)
+            }
+        }
+        composable(PRACTICE_PRONUNCIATION_ROUTE) {
+            MainScaffold(navController, Screen.Practice.route) {
+                FeedbackPronunciationScreen(navController, ru.neriva.app.R.string.practice_return_chat)
+            }
         }
         composable(Screen.Pronunciation.route) { MainScaffold(navController, Screen.Pronunciation.route) { PronunciationScreen(navController) } }
         composable(Screen.Words.route) { MainScaffold(navController, Screen.Words.route) { WordsScreen(navController) } }

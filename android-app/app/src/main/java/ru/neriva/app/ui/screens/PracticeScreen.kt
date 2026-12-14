@@ -48,8 +48,16 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
     }
     val isRecording = microphone.recording
     val listState = rememberLazyListState()
+    var seenCount by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+        val added = messages.size > seenCount
+        seenCount = messages.size
+        if (added) listState.animateScrollToItem(messages.size)
+    }
+    fun practise(target: String) {
+        focus.clearFocus()
+        chat.profile = null
+        navController.openPronunciation(target, PRACTICE_PRONUNCIATION_ROUTE)
     }
     ScreenScaffold(stringResource(R.string.practice), navController) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
@@ -73,8 +81,8 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     ) { Text(stringResource(R.string.reading_title)) }
                 }
-                itemsIndexed(messages, key = { index, _ -> index }, contentType = { _, _ -> "message" }) { _, (role, text) ->
-                    val isUser = role == "user"
+                itemsIndexed(messages, key = { index, _ -> index }, contentType = { _, _ -> "message" }) { _, line ->
+                    val isUser = line.role == "user"
                     val colors = MaterialTheme.colorScheme
                     Box(Modifier.fillMaxWidth().animateItem(), contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart) {
                         Surface(
@@ -86,7 +94,18 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(if (isUser) stringResource(R.string.you) else stringResource(R.string.ai_tutor), style = MaterialTheme.typography.labelMedium)
-                                Text(text, style = MaterialTheme.typography.bodyMedium)
+                                Text(line.text, style = MaterialTheme.typography.bodyMedium)
+                                val canPractise = !loading && !isRecording && chat.clip == null
+                                line.modelPhrase?.let { target ->
+                                    OutlinedButton(enabled = canPractise, onClick = { practise(target) }) {
+                                        Text(stringResource(R.string.practice_repeat_model))
+                                    }
+                                }
+                                line.question?.let { target ->
+                                    TextButton(enabled = canPractise, onClick = { practise(target) }) {
+                                        Text(stringResource(R.string.practice_repeat_question))
+                                    }
+                                }
                             }
                         }
                     }

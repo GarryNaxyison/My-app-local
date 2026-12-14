@@ -115,22 +115,35 @@ fun PronunciationScreen(navController: NavHostController) = SpeechScreen(navCont
 fun ShadowingScreen(navController: NavHostController) = SpeechScreen(navController, true)
 
 internal const val LESSON_CORRECTION_ROUTE = "lesson-pronunciation"
-internal const val LESSON_CORRECTION_KEY = "lesson-correction"
+internal const val PRACTICE_PRONUNCIATION_ROUTE = "practice-pronunciation"
+private const val FEEDBACK_TARGET_KEY = "lesson-correction"
+
+internal fun NavHostController.openPronunciation(target: String, route: String) {
+    val entry = currentBackStackEntry ?: return
+    if (entry.destination.route == route) return
+    entry.savedStateHandle[FEEDBACK_TARGET_KEY] = target
+    navigate(route) { launchSingleTop = true }
+}
 
 @Composable
-internal fun LessonCorrectionScreen(navController: NavHostController) {
+internal fun FeedbackPronunciationScreen(navController: NavHostController, returnLabel: Int) {
     val target = remember(navController) {
-        navController.previousBackStackEntry?.savedStateHandle?.get<String>(LESSON_CORRECTION_KEY)
+        navController.previousBackStackEntry?.savedStateHandle?.get<String>(FEEDBACK_TARGET_KEY)
     }
     if (target.isNullOrBlank()) {
         LaunchedEffect(Unit) { navController.popBackStack() }
         return
     }
-    SpeechScreen(navController, shadowing = false, correction = target)
+    SpeechScreen(navController, shadowing = false, correction = target, returnLabel = returnLabel)
 }
 
 @Composable
-private fun SpeechScreen(navController: NavHostController, shadowing: Boolean, correction: String? = null) {
+private fun SpeechScreen(
+    navController: NavHostController,
+    shadowing: Boolean,
+    correction: String? = null,
+    returnLabel: Int = R.string.back,
+) {
     val vm: SpeechViewModel = viewModel()
     val scope = rememberCoroutineScope()
     val state = vm.progress
@@ -220,7 +233,7 @@ private fun SpeechScreen(navController: NavHostController, shadowing: Boolean, c
             }
             if (correction != null) {
                 TextButton(enabled = ready, onClick = { navController.popBackStack() }) {
-                    Text(stringResource(R.string.lesson_return_feedback))
+                    Text(stringResource(returnLabel))
                 }
             } else {
                 TextButton(enabled = canSwitch, onClick = { vm.next(shadowing) }) {

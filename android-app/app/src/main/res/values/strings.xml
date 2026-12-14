@@ -990,4 +990,7 @@
     <string name="speech_resend">Send recording again</string>
     <string name="speech_upload_failed">Could not get a result. You can resend the recording before leaving this screen.</string>
     <string name="voice_send_recording">Send recording</string>
+    <string name="practice_repeat_model">Practise the example</string>
+    <string name="practice_repeat_question">Practise the question</string>
+    <string name="practice_return_chat">Back to conversation</string>
 </resources>

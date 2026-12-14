@@ -54,7 +54,7 @@ class TextPracticeTest {
     @Test fun readingDoesNotClearTheChatDraft() {
         val chat = PracticeChatState()
         chat.input.value = "My unfinished message"
-        chat.messages.value = listOf("ai" to "Hello")
+        chat.messages.value = listOf(ChatLine("ai", "Hello"))
         val exercise = ReadingViewModel()
         exercise.source("Read the article.")
         exercise.choose("What happened?")
@@ -64,7 +64,7 @@ class TextPracticeTest {
         exercise.choose("When?")
         assertEquals("", exercise.state.answer)
         assertEquals("My unfinished message", chat.input.value)
-        assertEquals("Hello", chat.messages.value.single().second)
+        assertEquals("Hello", chat.messages.value.single().text)
     }
 
     @Test fun retryDoesNotDropManualCardsOrDraft() {

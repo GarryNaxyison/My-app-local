@@ -27,7 +27,7 @@ class ReviewRequestsTest {
         val response = when (request.url.encodedPath) {
             "/api/practice/text-questions" -> """{"scenario":"Meet a friend","questions":["When?","Where?"],"words":[]}"""
             "/api/lesson/answer" -> """{"feedback":"Good","transcript":"Hello","from_voice":true,"correction_audio_text":"Read this"}"""
-            "/api/practice" -> """{"reply":"Checked","transcript":"Hi"}"""
+            "/api/practice" -> """{"reply":"Checked","transcript":"Hi","correction_audio_text":"Hello!","question_audio_text":"Ready?"}"""
             "/api/tools/voice-text" -> """{"transcript":"Hi","translation":"Привет"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
@@ -83,6 +83,29 @@ class ReviewRequestsTest {
         ), requests)
     }
 
+    @Test fun practisingBothChatTargetsDoesNotResendTheMessage() = runBlocking {
+        val repo = ru.neriva.app.data.repo.PracticeRepository(api)
+        val chat = ru.neriva.app.ui.screens.PracticeChatState()
+        chat.input.value = "Original"
+        chat.sendText { repo.send(message = it) }
+        chat.input.value = "Next draft"
+        val reply = chat.messages.value.last()
+        val file = java.io.File.createTempFile("voice-", ".wav")
+        try {
+            file.writeText("RIFFdata")
+            repo.checkSpeech(file, requireNotNull(reply.modelPhrase), false)
+            repo.checkSpeech(file, requireNotNull(reply.question), false)
+            assertEquals(3, requests.size)
+            check(requests.first().startsWith("POST /api/practice "))
+            check(requests.drop(1).all { it.startsWith("POST /api/pronunciation/check ") && !it.contains("Original") })
+            check(requests[1].contains("Hello!") && requests[2].contains("Ready?"))
+            assertEquals("Next draft", chat.input.value)
+            assertEquals(2, chat.messages.value.size)
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun voicePracticeAndToolSendOnlyTheRecording() = runBlocking {
         val file = java.io.File.createTempFile("private", ".wav")
         try {
@@ -90,6 +113,8 @@ class ReviewRequestsTest {
             val chat = ru.neriva.app.data.repo.PracticeRepository(api).sendVoice(file)
             val tool = ru.neriva.app.data.repo.ToolsRepository(api).voiceToTextFile(file)
             assertEquals("Hi", chat.transcript)
+            assertEquals("Hello!", chat.correctionAudioText)
+            assertEquals("Ready?", chat.questionAudioText)
             assertEquals("Привет", tool.translation)
             assertEquals(2, requests.size)
             check(requests.first().startsWith("POST /api/practice "))

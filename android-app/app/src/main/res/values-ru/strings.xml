@@ -987,4 +987,7 @@
     <string name="speech_resend">Отправить запись ещё раз</string>
     <string name="speech_upload_failed">Не удалось получить результат. Пока вы на этом экране, запись можно отправить ещё раз.</string>
     <string name="voice_send_recording">Отправить запись</string>
+    <string name="practice_repeat_model">Повторить образец</string>
+    <string name="practice_repeat_question">Повторить вопрос</string>
+    <string name="practice_return_chat">Вернуться к диалогу</string>
 </resources>

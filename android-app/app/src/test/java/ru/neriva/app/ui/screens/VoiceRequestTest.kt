@@ -8,6 +8,24 @@ import org.junit.Test
 import ru.neriva.app.data.api.*
 
 class VoiceRequestTest {
+    @Test fun practiceTargetsStayWithTheirOwnReplyAndNeverUseTheDraft() = runBlocking {
+        val vm = PracticeChatState()
+        vm.input.value = "My original answer"
+        vm.sendText { PracticeMessage(message = "First", correctionAudioText = " I went. ", questionAudioText = "Where?") }
+        vm.input.value = "Another answer"
+        vm.sendText { PracticeMessage(message = "Second", correctionAudioText = " Fine ", questionAudioText = "Fine") }
+        vm.input.value = "Third answer"
+        vm.sendText { PracticeMessage(message = "Third", correctionAudioText = "  ") }
+        val lines = vm.messages.value
+        assertNull(lines.first().modelPhrase)
+        assertEquals("I went.", lines[1].modelPhrase)
+        assertEquals("Where?", lines[1].question)
+        assertEquals("Fine", lines[3].modelPhrase)
+        assertNull(lines[3].question)
+        assertNull(lines[5].modelPhrase)
+        assertNull(lines[5].question)
+    }
+
     private fun clip() = File.createTempFile("voice-", ".wav").apply {
         writeBytes(ByteArray(44) + byteArrayOf(2, 1))
     }
@@ -26,9 +44,10 @@ class VoiceRequestTest {
             vm.sendRecording("Voice") {
                 assertEquals(file, it)
                 vm.sendRecording("Voice") { fail("double send"); PracticeMessage() }
-                PracticeMessage(transcript = "Hi", message = "Hello!")
+                PracticeMessage(transcript = "Hi", message = "Hello!", questionAudioText = "How are you?")
             }
-            assertEquals(listOf("user" to "Hi", "ai" to "Hello!"), vm.messages.value)
+            assertEquals(listOf("user" to "Hi", "ai" to "Hello!"), vm.messages.value.map { it.role to it.text })
+            assertEquals("How are you?", vm.messages.value.last().question)
             assertEquals("draft", vm.input.value)
             assertFalse(file.exists())
             assertNull(vm.error)
@@ -43,7 +62,7 @@ class VoiceRequestTest {
         assertTrue(vm.messages.value.isEmpty())
         vm.sendText { vm.input.value = "Next"; PracticeMessage(message = "OK") }
         assertEquals("Next", vm.input.value)
-        assertEquals("First", vm.messages.value.first().second)
+        assertEquals("First", vm.messages.value.first().text)
     }
 
     @Test fun toolPreservesClipUntilUsefulResultAndDeduplicatesTranslation() = runBlocking {
