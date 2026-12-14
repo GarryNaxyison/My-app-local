@@ -36,6 +36,7 @@ import ru.neriva.app.ui.components.AnimatedBackground
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
+    onOffline: () -> Unit,
     onThemeChange: (ThemeManager.ThemeMode) -> Unit = {},
     currentThemeMode: ThemeManager.ThemeMode = ThemeManager.ThemeMode.SYSTEM,
 ) {
@@ -67,6 +68,7 @@ fun AuthScreen(
     var captchaKey by remember { mutableStateOf("") }
     var ready by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var offline by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var browserId by remember { mutableStateOf("") }
     var browserVerified by remember { mutableStateOf(false) }
@@ -107,6 +109,7 @@ fun AuthScreen(
         browserId = ""
         browserVerified = false
         ready = false
+        offline = false
         failed = false
         captchaToken = ""
         captchaKey = ""
@@ -119,7 +122,8 @@ fun AuthScreen(
             ready = true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            offline = e is java.io.IOException
             failed = true
         }
     }
@@ -167,6 +171,15 @@ fun AuthScreen(
                 Text(strings.getString(if (mode == "login") R.string.auth_login_title else R.string.auth_create_account), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                 Spacer(Modifier.height(12.dp))
 
+                val offlineOwner by app.study.owners.collectAsState()
+                val saved = remember(offline, offlineOwner) {
+                    offline && offlineOwner?.let { id ->
+                        runCatching { app.study.read(id).cards.isNotEmpty() }.getOrDefault(false)
+                    } == true
+                }
+                if (saved) {
+                    OutlinedButton(onClick = onOffline) { Text(strings.getString(R.string.study_local)) }
+                }
                 TextButton(onClick = { trial = true }) {
                     Text(strings.getString(R.string.trial_open))
                 }

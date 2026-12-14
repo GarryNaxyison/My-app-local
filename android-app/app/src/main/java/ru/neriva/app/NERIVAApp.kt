@@ -1,6 +1,10 @@
 package ru.neriva.app
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import kotlinx.coroutines.CancellationException
+import ru.neriva.app.data.repo.StudyStore
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -19,6 +23,22 @@ import kotlinx.coroutines.launch
 import ru.neriva.app.audio.isVoiceCacheFile
 
 class NERIVAApp : Application() {
+
+    internal lateinit var study: StudyStore
+        private set
+
+    internal fun syncStudy() {
+        val owner = study.owner ?: return
+        appScope.launch {
+            try {
+                study.sync(owner) { apiClient.syncStudy(it).accepted }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the original IDs until the server confirms the entire batch.
+            }
+        }
+    }
 
     lateinit var apiClient: NerivaApi
     lateinit var authRepo: AuthRepository
@@ -68,6 +88,19 @@ class NERIVAApp : Application() {
             cookieJar = cookieJar
         )
 
+        study = StudyStore(
+            { encryptedPrefs.getString(it, null) },
+            { key, value ->
+                val editor = encryptedPrefs.edit()
+                if (value == null) editor.remove(key) else editor.putString(key, value)
+                editor.apply()
+            },
+        )
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = syncStudy()
+            },
+        )
         authRepo = AuthRepository(apiClient, encryptedPrefs)
         sessionRepo = SessionRepository(apiClient)
         phrasebookRepo = PhrasebookRepository(NerivaPhrasebookRemoteDataSource(apiClient), database.phrasebookDao())

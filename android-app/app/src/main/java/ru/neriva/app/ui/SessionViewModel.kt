@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.R
+import ru.neriva.app.data.repo.studyOwner
 import ru.neriva.app.data.model.SessionData
 
 data class SessionUiState(
@@ -39,8 +40,13 @@ class SessionViewModel : ViewModel() {
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
                 val session = app.sessionRepo.getSession()
+                app.study.activate(session.studyOwner())
+                if (session.authenticated) app.syncStudy()
                 _state.value = SessionUiState(isLoading = false, isLoggedIn = session.authenticated, session = session)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
+                if ((e as? HttpException)?.code() == 401) app.study.clearActive()
                 _state.value = SessionUiState(isLoading = false, isLoggedIn = false, error = e.message)
             }
         }
@@ -53,11 +59,11 @@ class SessionViewModel : ViewModel() {
         _state.value = SessionUiState(isLoading = false, isLoggedIn = session.authenticated, session = session)
     }
 
-    fun logout() {
-        viewModelScope.launch {
-            app.authRepo.logout()
-            _state.value = SessionUiState(isLoading = false, isLoggedIn = false)
-        }
+    suspend fun logout() {
+        app.study.clearActive()
+        app.authRepo.logout()
+        app.cookieJar.clear()
+        _state.value = SessionUiState(isLoading = false, isLoggedIn = false)
     }
 
     fun deleteAccount(password: String) {
@@ -80,13 +86,14 @@ class SessionViewModel : ViewModel() {
             }
             val cleaned = withContext(NonCancellable + Dispatchers.IO) {
                 app.cookieJar.clear()
+                val clearedStudy = runCatching { app.study.clearActive(delete = true) }.isSuccess
                 val clearedPhrasebook = runCatching { app.database.phrasebookDao().clear() }.isSuccess
                 val files = app.cacheDir.listFiles().orEmpty().filter { file ->
                     file.isFile && (ru.neriva.app.audio.isVoiceCacheFile(file.name) ||
                         listOf("tts", "reply", "tool-image").any(file.name::startsWith))
                 }
                 val clearedFiles = files.map { it.delete() || !it.exists() }.all { it }
-                clearedPhrasebook && clearedFiles
+                clearedStudy && clearedPhrasebook && clearedFiles
             }
             _state.value = SessionUiState(
                 isLoading = false, isLoggedIn = false, accountDeleted = true, accountCleanupFailed = !cleaned,

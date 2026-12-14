@@ -520,30 +520,6 @@ fun PhrasebookScreen(navController: androidx.navigation.NavHostController) {
     }
 }
 
-// ---- Offline ----
-
-@Composable
-fun OfflineScreen(navController: androidx.navigation.NavHostController) {
-    val app = NERIVAApp.instance
-    var cached by remember { mutableStateOf<List<ru.neriva.app.data.db.PhrasebookEntity>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { try { cached = app.phrasebookRepo.getCached() } catch (_: Exception) {} finally { loading = false } }
-
-    ScreenScaffold(stringResource(R.string.offline_decks), navController) { padding ->
-        if (loading) { Box(Modifier.padding(padding).fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }
-        else LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
-            items(cached) { p ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(p.phrase, fontWeight = FontWeight.SemiBold)
-                        p.translation?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    }
-                }
-            }
-            if (cached.isEmpty()) item { Text(stringResource(R.string.offline_short_hint), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-    }
-}
 
 // ---- Level Test ----
 
@@ -1290,7 +1266,12 @@ fun SettingsScreen(navController: androidx.navigation.NavHostController, onTheme
 
             Spacer(Modifier.weight(1f))
             Button(
-                onClick = { scope.launch { app.authRepo.logout(); vm.logout() } },
+                onClick = {
+                    scope.launch {
+                        vm.logout()
+                        navController.navigate(ru.neriva.app.ui.nav.Screen.Auth.route) { popUpTo(0) }
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.logout)) }

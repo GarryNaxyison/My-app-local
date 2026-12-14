@@ -10,6 +10,8 @@ import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import retrofit2.Retrofit
+import ru.neriva.app.data.repo.StudyAttempt
+import ru.neriva.app.data.repo.StudyBatch
 import ru.neriva.app.data.repo.MistakesRepository
 import ru.neriva.app.data.repo.TutorRepository
 import ru.neriva.app.data.repo.SessionRepository
@@ -27,6 +29,7 @@ class ReviewRequestsTest {
             "/api/practice" -> """{"reply":"Checked"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
+            "/api/offline-reviews" -> """{"accepted":1}"""
             "/api/progress" -> """{"user":{"xp":127}}"""
             "/api/mistakes/transfer" -> """{"completed_last_7_days":4}"""
             else -> "{}"
@@ -41,6 +44,12 @@ class ReviewRequestsTest {
     private val api = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
         .addConverterFactory(wireJson.asConverterFactory(jsonType))
         .build().create(NerivaApi::class.java)
+
+    @Test fun offlineReviewSendsOnlyIdentifiersAndGrade() = runBlocking {
+        val batch = StudyBatch("one", listOf(StudyAttempt("attempt", "digest", false)))
+        assertEquals(1, api.syncStudy(batch).accepted)
+        assertEquals("""POST /api/offline-reviews {"owner":"one","attempts":[{"id":"attempt","card_id":"digest","remembered":false}]}""", requests.single())
+    }
 
     @Test fun passageAndAnswerUseSeparateEndpoints() = runBlocking {
         val repo = ru.neriva.app.data.repo.PracticeRepository(api)

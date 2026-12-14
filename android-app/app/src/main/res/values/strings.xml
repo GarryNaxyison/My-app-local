@@ -951,4 +951,25 @@
     <string name="reading_include">Include card %1$d in PDF</string>
     <string name="reading_add">Add word</string>
     <string name="reading_invalid">Check the selected cards for duplicates and empty fields. Words can have up to 80 characters and translations up to 180.</string>
+    <string name="study_local">Review saved cards offline</string>
+    <string name="trip_title">Travel • English</string>
+    <string name="trip_hotel">Tell the receptionist you have a booking.</string>
+    <string name="trip_train">Ask for a ticket for the next train.</string>
+    <string name="trip_food">Ask for the menu before ordering.</string>
+    <string name="trip_done">All three stops complete</string>
+    <string name="trip_talk">Practise a restaurant conversation</string>
+    <string name="trip_review">Save and review three words</string>
+    <string name="trip_reset">Repeat the trip</string>
+    <string name="trip_limit">Free up space in Offline first. The limit is 100 cards.</string>
+    <string name="study_choose">Choose cards</string>
+    <string name="study_empty">Save cards here to review them without a connection.</string>
+    <string name="study_save">Save (%1$d/100)</string>
+    <string name="study_show">Show answer</string>
+    <string name="study_yes">I knew it</string>
+    <string name="study_no">Review again</string>
+    <string name="study_pending">Waiting to sync: %1$d</string>
+    <string name="study_sync">Sync now</string>
+    <string name="study_source">Saved cards, phrases and up to 100 vocabulary entries with translations</string>
+    <string name="study_none">No cards with answers yet</string>
+    <string name="study_error">Could not save the changes. Try again.</string>
 </resources>

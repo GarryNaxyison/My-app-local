@@ -72,6 +72,12 @@ fun HomeScreen(navController: NavHostController) {
                     TodayCover(user) { navController.navigate(it) }
                     TodayPath(user) { navController.navigate(it) }
                     if (!state.isLoading && state.isLoggedIn == true) {
+                        if (user.learningLanguage == "en" && user.interfaceLanguage == "ru") {
+                            OutlinedButton(
+                                onClick = { navController.navigate("travel-practice") },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(stringResource(R.string.trip_title)) }
+                        }
                         key(state.session?.account?.login, user.learningLanguage) {
                             TodayReview(user.premium, !user.activeLessonPrompt.isNullOrBlank()) {
                                 navController.navigate(it) { launchSingleTop = true }

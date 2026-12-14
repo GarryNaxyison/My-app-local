@@ -948,4 +948,25 @@
     <string name="reading_include">Включить карточку %1$d в PDF</string>
     <string name="reading_add">Добавить слово</string>
     <string name="reading_invalid">Проверьте отмеченные карточки. Уберите повторы и заполните оба поля. Слово — до 80 символов, перевод — до 180.</string>
+    <string name="study_local">Повторить без сети</string>
+    <string name="trip_title">Поездка • Английский</string>
+    <string name="trip_hotel">Скажите на стойке отеля, что у вас забронирован номер.</string>
+    <string name="trip_train">Попросите билет на ближайший поезд.</string>
+    <string name="trip_food">Попросите меню перед заказом.</string>
+    <string name="trip_done">Все три остановки пройдены</string>
+    <string name="trip_talk">Начать диалог в ресторане</string>
+    <string name="trip_review">Сохранить и повторить три слова</string>
+    <string name="trip_reset">Пройти маршрут ещё раз</string>
+    <string name="trip_limit">Освободите место в офлайн-колоде. Лимит — 100 карточек.</string>
+    <string name="study_choose">Выбрать карточки</string>
+    <string name="study_empty">Сохраните карточки, чтобы повторять их без интернета.</string>
+    <string name="study_save">Сохранить (%1$d/100)</string>
+    <string name="study_show">Показать ответ</string>
+    <string name="study_yes">Помню</string>
+    <string name="study_no">Повторю</string>
+    <string name="study_pending">Ждут отправки: %1$d</string>
+    <string name="study_sync">Отправить сейчас</string>
+    <string name="study_source">Сохранённые карточки, фразы и до 100 слов из словаря с переводом</string>
+    <string name="study_none">Пока нет карточек с ответами</string>
+    <string name="study_error">Не удалось сохранить изменения. Попробуйте ещё раз.</string>
 </resources>

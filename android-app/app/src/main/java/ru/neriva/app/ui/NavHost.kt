@@ -44,6 +44,7 @@ fun NavHost(onThemeChange: (ru.neriva.app.ThemeManager.ThemeMode) -> Unit = {}, 
     ) {
         composable(Screen.Auth.route) {
             AuthScreen(
+                onOffline = { navController.navigate("saved-review") },
                 onAuthSuccess = {
                     sessionViewModel.refresh()
                     navController.navigate(Screen.Home.route) {
@@ -100,6 +101,10 @@ fun NavHost(onThemeChange: (ru.neriva.app.ThemeManager.ThemeMode) -> Unit = {}, 
         composable(Screen.Spelling.route) { MainScaffold(navController, Screen.Spelling.route) { SpellingScreen(navController) } }
         composable(Screen.Vocabulary.route) { MainScaffold(navController, Screen.Vocabulary.route) { VocabularyScreen(navController) } }
         composable(Screen.Phrasebook.route) { MainScaffold(navController, Screen.Phrasebook.route) { PhrasebookScreen(navController) } }
+        composable("saved-review") { OfflineScreen(navController, localOnly = true) }
+        composable("travel-practice") {
+            MainScaffold(navController, Screen.Home.route) { TravelScreen(navController) }
+        }
         composable(Screen.Offline.route) { MainScaffold(navController, Screen.Offline.route) { OfflineScreen(navController) } }
         composable(Screen.LevelTest.route) { MainScaffold(navController, Screen.LevelTest.route) { LevelTestScreen(navController) } }
         composable(Screen.Progress.route) { MainScaffold(navController, Screen.Progress.route) { ProgressScreen(navController) } }
