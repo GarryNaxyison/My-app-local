@@ -44,10 +44,10 @@ class OfflineStudyTest {
                 .trackTrip("travel_scene").trackTrip("travel_scene").trackTrip("travel_review")
         }
         assertEquals(1, done.events.map { it.attemptId }.distinct().size)
-        s.syncTravel("one") { false }
+        s.syncStudyEvents("one") { false }
         val restored = store()
         val stages = mutableListOf<String>()
-        restored.syncTravel("one") { stages.add(it.stage) }
+        restored.syncStudyEvents("one") { stages.add(it.stage) }
         assertEquals(listOf("travel_started","travel_completed","travel_scene","travel_review"), stages)
         assertTrue(restored.read("one").trackTrip("travel_review").events.isEmpty())
         val restart = restored.update("one") { it.startTrip(restart = true) }
@@ -55,11 +55,11 @@ class OfflineStudyTest {
         assertEquals(0, restart.step)
     }
 
-    @Test fun switchingAccountsDuringDeliveryKeepsTheOriginalTravelEvent() = runBlocking {
+    @Test fun switchingAccountsDuringDeliveryKeepsTheOriginalStudyEvent() = runBlocking {
         val s = store()
         s.activate("one")
         val original = s.update("one") { it.startTrip() }.events.single()
-        s.syncTravel("one") {
+        s.syncStudyEvents("one") {
             assertEquals("one", it.owner)
             s.activate("two")
             true
@@ -82,8 +82,28 @@ class OfflineStudyTest {
         assertEquals("job-interview", event.format)
         assertEquals(next, next.chooseScene(RoleplayScene.JOB_INTERVIEW.id))
         val sent = mutableListOf<String>()
-        store().syncTravel("one") { sent.add(it.stage) }
+        store().syncStudyEvents("one") { sent.add(it.stage) }
         assertEquals(listOf("travel_started", "roleplay_selected"), sent)
+    }
+
+    @Test fun lessonNeedsARealTaskAndMatchingFeedback() = runBlocking {
+        val s = store()
+        s.activate("one")
+        val id = java.util.UUID.randomUUID().toString()
+        val initial = StudyState().startTrip()
+        assertEquals(initial, initial.beginLesson(id, " "))
+        val active = s.update("one") { initial.beginLesson(id, "Private prompt") }
+        assertEquals(active, active.beginLesson(id, "Private prompt"))
+        assertEquals(active, active.finishLesson(id, "  "))
+        assertEquals(active, active.finishLesson("different", "Private feedback"))
+        val done = store().update("one") { it.finishLesson(id, "Private feedback") }
+        assertEquals(done, done.finishLesson(id, "Private feedback"))
+        assertEquals(initial.tripId, done.tripId)
+        assertFalse(Json.encodeToString(done).contains("Private"))
+        val events = done.events.drop(1)
+        assertEquals(listOf("lesson_started","answer_checked"), events.map { it.stage })
+        assertEquals(listOf("", "text"), events.map { it.format })
+        assertTrue(events.all { it.attemptId == id })
     }
 
     private val data = mutableMapOf<String, String>()

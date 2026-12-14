@@ -6,6 +6,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.http.*
 import ru.neriva.app.data.model.*
 
+internal suspend fun NerivaApi.sendStudyEvent(event: ru.neriva.app.data.repo.StudyEvent): Boolean =
+    when (event.stage) {
+        "lesson_started", "answer_checked" -> lessonEvent(event).stored
+        else -> travelEvent(event).stored
+    }
+
 // ---- API Service interface ----
 
 interface NerivaApi {
@@ -77,8 +83,11 @@ interface NerivaApi {
     @POST("api/lesson/answer")
     suspend fun lessonAnswer(@Body body: LessonAnswerRequest): LessonResponse
 
+    @POST("api/android/lesson-events")
+    suspend fun lessonEvent(@Body event: ru.neriva.app.data.repo.StudyEvent): ru.neriva.app.data.repo.StudyEventReceipt
+
     @POST("api/android/travel-events")
-    suspend fun travelEvent(@Body event: ru.neriva.app.data.repo.TravelEvent): ru.neriva.app.data.repo.TravelReceipt
+    suspend fun travelEvent(@Body event: ru.neriva.app.data.repo.StudyEvent): ru.neriva.app.data.repo.StudyEventReceipt
 
     @POST("api/offline-reviews")
     suspend fun syncStudy(@Body batch: ru.neriva.app.data.repo.StudyBatch): ru.neriva.app.data.repo.StudyReceipt

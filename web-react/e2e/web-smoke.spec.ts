@@ -3057,8 +3057,8 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
       retention: { d1: 1, d1_base: 4, d7: 0, d7_base: 0 },
       routes: {
         android: length === 30
-          ? {travel_started:0,travel_completed:0,travel_review:0,travel_scene:0,scenes:{}}
-          : {travel_started:9,travel_completed:7,travel_review:4,travel_scene:3,scenes:{bank:2,doctor:8}},
+          ? {lesson_started:6,lesson_completed:4,travel_started:0,travel_completed:0,travel_review:0,travel_scene:0,scenes:{}}
+          : {lesson_started:12,lesson_completed:5,travel_started:9,travel_completed:7,travel_review:4,travel_scene:3,scenes:{bank:2,doctor:8}},
         travel_started:5,travel_completed:3,travel_review:2,travel_scene:1,lesson_started:4,lesson_completed:1,scenes:{hotel:5,work:2}},
       premium_transfer_enabled: false,
       premium_transfer: length === 30 ? [] : [{ variant: "offer", learners: 4, purchasers: 1, shown: 3, clicked: 2, after_click: 1, day_seven_returns: 2,
@@ -3089,6 +3089,8 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   const routes = panel.getByRole("region", {name:"Учебные маршруты"});
   const android = routes.getByRole("region", {name:"Поездка на Android"});
   for (const value of ["7 из 9", "4 из 7", "3 из 7"]) await expect(android).toContainText(value);
+  const lessons = routes.getByRole("region", {name:"Обычный урок на Android"});
+  await expect(lessons).toContainText("5 из 12");
   const catalog = routes.getByRole("region", {name:"Выбор сцен на Android"});
   await expect(catalog.locator("dt")).toHaveText(["У врача", "Банк и оплата"]);
   await expect(catalog.locator("dd")).toHaveText(["8", "2"]);
@@ -3103,6 +3105,7 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await expect(panel.locator("tbody tr")).toHaveCount(30);
   await expect(android).toContainText("нет данных о старте маршрута");
   await expect(android).not.toContainText("7 из 9");
+  await expect(lessons).toContainText("4 из 6");
   await expect(catalog).toContainText("Пока нет данных о выборе сцен");
   await expect(catalog.locator("dt")).toHaveCount(0);
   await expect(panel).toContainText("Эксперимент выключен");

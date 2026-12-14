@@ -10,6 +10,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import okhttp3.OkHttpClient
 import ru.neriva.app.data.api.NerivaApi
+import ru.neriva.app.data.api.sendStudyEvent
 import ru.neriva.app.data.api.NerivaApiClient
 import ru.neriva.app.data.api.PersistentCookieJar
 import ru.neriva.app.data.db.NerivaDatabase
@@ -27,11 +28,11 @@ class NERIVAApp : Application() {
     internal lateinit var study: StudyStore
         private set
 
-    internal fun syncTravel() {
+    internal fun syncStudyEvents() {
         val owner = study.owner ?: return
         appScope.launch {
             try {
-                study.syncTravel(owner) { apiClient.travelEvent(it).stored }
+                study.syncStudyEvents(owner) { apiClient.sendStudyEvent(it) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -41,7 +42,7 @@ class NERIVAApp : Application() {
     }
 
     internal fun syncStudy() {
-        syncTravel()
+        syncStudyEvents()
         val owner = study.owner ?: return
         appScope.launch {
             try {

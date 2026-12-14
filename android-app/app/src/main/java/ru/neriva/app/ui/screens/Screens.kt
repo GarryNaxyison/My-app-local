@@ -69,6 +69,8 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val app = NERIVAApp.instance
     val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
     val scope = rememberCoroutineScope()
+    val lessonId = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
+    var lessonOwner by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var instruction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var feedback by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -85,9 +87,15 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
         loading = true
         failed = false
         try {
+            val owner = app.study.owner
             val result = repo.startLesson()
             task = requireNotNull(result.lesson?.takeIf { it.isNotBlank() })
             instruction = result.instruction
+            if (owner != null) {
+                lessonOwner = owner
+                runCatching { app.study.update(owner) { it.beginLesson(lessonId, task) } }
+                    .onSuccess { app.syncStudyEvents() }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -132,6 +140,10 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                             try {
                                 val result = repo.answerLesson(answer.trim())
                                 feedback = requireNotNull(result.feedback?.takeIf { it.isNotBlank() })
+                                lessonOwner?.let { owner ->
+                                    runCatching { app.study.update(owner) { it.finishLesson(lessonId, feedback) } }
+                                        .onSuccess { app.syncStudyEvents() }
+                                }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (_: Exception) {

@@ -54,7 +54,7 @@ data class StudyBatch(val owner: String, val attempts: List<StudyAttempt>)
 data class StudyReceipt(val accepted: Int = 0)
 
 @Serializable
-data class TravelEvent(
+data class StudyEvent(
     val id: String,
     @SerialName("attempt_id") val attemptId: String,
     val stage: String,
@@ -64,13 +64,14 @@ data class TravelEvent(
 )
 
 @Serializable
-data class TravelReceipt(val stored: Boolean = false)
+data class StudyEventReceipt(val stored: Boolean = false)
 
 @Serializable
 internal data class StudyState(
+    val activeLessonId: String = "",
     val tripId: String = "",
     val tracked: Set<String> = emptySet(),
-    val events: List<TravelEvent> = emptyList(),
+    val events: List<StudyEvent> = emptyList(),
     val step: Int = 0,
     val cards: List<StudyCard> = emptyList(),
     val position: Int = 0,
@@ -82,16 +83,28 @@ internal data class StudyState(
             .trackTrip("travel_started")
     }
 
+    fun beginLesson(id: String, task: String?): StudyState {
+        if (id.isBlank() || task.isNullOrBlank() || activeLessonId == id) return this
+        val start = StudyEvent(UUID.randomUUID().toString(), id, "lesson_started")
+        return copy(activeLessonId = id, events = events + start)
+    }
+
+    fun finishLesson(id: String, feedback: String?): StudyState {
+        if (id.isBlank() || activeLessonId != id || feedback.isNullOrBlank()) return this
+        val checked = StudyEvent(UUID.randomUUID().toString(), id, "answer_checked", format = "text")
+        return copy(activeLessonId = "", events = events + checked)
+    }
+
     fun chooseScene(topic: String): StudyState {
         if (events.any { it.stage == "roleplay_selected" && it.format == topic }) return this
-        val event = TravelEvent(UUID.randomUUID().toString(), "", "roleplay_selected", format = topic)
+        val event = StudyEvent(UUID.randomUUID().toString(), "", "roleplay_selected", format = topic)
         return copy(events = events + event)
     }
 
     fun trackTrip(stage: String): StudyState {
         if (tripId.isEmpty() || stage in tracked) return this
         if (stage != "travel_started" && step != travelCards.size) return this
-        val event = TravelEvent(UUID.randomUUID().toString(), tripId, stage)
+        val event = StudyEvent(UUID.randomUUID().toString(), tripId, stage)
         return copy(tracked = tracked + stage, events = events + event)
     }
 
@@ -152,9 +165,9 @@ internal class StudyStore(
         return next
     }
 
-    private val sendingTravel = Mutex()
+    private val sendingEvents = Mutex()
 
-    suspend fun syncTravel(id: String, send: suspend (TravelEvent) -> Boolean) = sendingTravel.withLock {
+    suspend fun syncStudyEvents(id: String, send: suspend (StudyEvent) -> Boolean) = sendingEvents.withLock {
         if (owner != id) return@withLock
         for (event in read(id).events) {
             if (owner != id || !send(event.copy(owner = id)) || owner != id) break

@@ -45,7 +45,7 @@ fun RoleplayScenariosScreen(navController: androidx.navigation.NavHostController
                         val app = NERIVAApp.instance
                         app.study.owner?.let { owner ->
                             runCatching { app.study.update(owner) { it.chooseScene(scenario.id) } }
-                                .onSuccess { app.syncTravel() }
+                                .onSuccess { app.syncStudyEvents() }
                         }
                         navController.navigate(scenario.route) { launchSingleTop = true }
                     }

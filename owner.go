@@ -95,28 +95,24 @@ type ownerTransfer struct {
 	Credits    float64 `json:"voice_credits"`
 }
 
-type travelCounts struct {
-	TravelStarted   int `json:"travel_started"`
-	TravelCompleted int `json:"travel_completed"`
-	TravelReview    int `json:"travel_review"`
-	TravelScene     int `json:"travel_scene"`
-}
-type androidRoutes struct {
-	travelCounts
-	Scenes map[string]int `json:"scenes"`
-}
-
-type ownerRoutes struct {
-	travelCounts
-	Android         androidRoutes  `json:"android"`
+type routeCounts struct {
+	TravelStarted   int            `json:"travel_started"`
+	TravelCompleted int            `json:"travel_completed"`
+	TravelReview    int            `json:"travel_review"`
+	TravelScene     int            `json:"travel_scene"`
 	LessonStarted   int            `json:"lesson_started"`
 	LessonCompleted int            `json:"lesson_completed"`
 	Scenes          map[string]int `json:"scenes"`
 }
 
+type ownerRoutes struct {
+	routeCounts
+	Android routeCounts `json:"android"`
+}
+
 func readOwnerRoutes(ctx context.Context, tx *sql.Tx, start, end string) (ownerRoutes, error) {
-	r := ownerRoutes{Scenes: map[string]int{}, Android: androidRoutes{Scenes: map[string]int{}}}
-	read := func(surface string, counts *travelCounts, started, completed *int) error {
+	r := ownerRoutes{routeCounts: routeCounts{Scenes: map[string]int{}}, Android: routeCounts{Scenes: map[string]int{}}}
+	read := func(surface string, counts *routeCounts) error {
 		return tx.QueryRowContext(ctx, `
  WITH attempts AS (
  SELECT telegram_id,attempt_id,
@@ -137,13 +133,12 @@ func readOwnerRoutes(ctx context.Context, tx *sql.Tx, start, end string) (ownerR
  count(DISTINCT telegram_id) FILTER(WHERE tc>=ts AND scene>=tc),
  count(DISTINCT telegram_id) FILTER(WHERE ls IS NOT NULL),
  count(DISTINCT telegram_id) FILTER(WHERE lc>=ls)
- FROM attempts`, start, end, surface).Scan(&counts.TravelStarted, &counts.TravelCompleted, &counts.TravelReview, &counts.TravelScene, started, completed)
+ FROM attempts`, start, end, surface).Scan(&counts.TravelStarted, &counts.TravelCompleted, &counts.TravelReview, &counts.TravelScene, &counts.LessonStarted, &counts.LessonCompleted)
 	}
-	if err := read("web", &r.travelCounts, &r.LessonStarted, &r.LessonCompleted); err != nil {
+	if err := read("web", &r.routeCounts); err != nil {
 		return r, err
 	}
-	var unusedStarted, unusedCompleted int
-	if err := read("android", &r.Android.travelCounts, &unusedStarted, &unusedCompleted); err != nil {
+	if err := read("android", &r.Android); err != nil {
 		return r, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT surface,format,count(DISTINCT telegram_id) FROM learning_events

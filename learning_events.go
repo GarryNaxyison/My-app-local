@@ -71,11 +71,19 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	surface := "web"
-	if r.URL.Path == "/api/android/travel-events" {
-		trip := strings.HasPrefix(input.Stage, "travel_") && input.Format == ""
-		catalog := input.Stage == "roleplay_selected" && input.AttemptID == ""
-		if (!trip && !catalog) || input.ElapsedMS != 0 {
-			writeAPIError(w, 400, "Invalid route event.")
+	if r.URL.Path == "/api/android/travel-events" || r.URL.Path == "/api/android/lesson-events" {
+		var valid bool
+		if r.URL.Path == "/api/android/lesson-events" {
+			start := input.Stage == "lesson_started" && input.Format == ""
+			checked := input.Stage == "answer_checked" && input.Format == "text"
+			valid = input.AttemptID != "" && (start || checked)
+		} else {
+			trip := strings.HasPrefix(input.Stage, "travel_") && input.Format == ""
+			catalog := input.Stage == "roleplay_selected" && input.AttemptID == ""
+			valid = trip || catalog
+		}
+		if !valid || input.ElapsedMS != 0 {
+			writeAPIError(w, 400, "Invalid Android event.")
 			return
 		}
 		account, found, err := storage.getWebAccountByUserID(user.TelegramID)

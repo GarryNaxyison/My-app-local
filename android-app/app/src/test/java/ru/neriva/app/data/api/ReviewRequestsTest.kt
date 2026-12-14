@@ -29,7 +29,7 @@ class ReviewRequestsTest {
             "/api/practice" -> """{"reply":"Checked"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
-            "/api/android/travel-events" -> """{"stored":true}"""
+            "/api/android/lesson-events", "/api/android/travel-events" -> """{"stored":true}"""
             "/api/offline-reviews" -> """{"accepted":1}"""
             "/api/progress" -> """{"user":{"xp":127}}"""
             "/api/mistakes/transfer" -> """{"completed_last_7_days":4}"""
@@ -47,14 +47,20 @@ class ReviewRequestsTest {
         .build().create(NerivaApi::class.java)
 
     @Test fun catalogSendsTopicCodeWithoutTripOrDialogue() = runBlocking {
-        val event = ru.neriva.app.data.repo.TravelEvent("id", "", "roleplay_selected", "one", "doctor")
-        assertEquals(true, api.travelEvent(event).stored)
+        val event = ru.neriva.app.data.repo.StudyEvent("id", "", "roleplay_selected", "one", "doctor")
+        assertEquals(true, api.sendStudyEvent(event))
         assertEquals("""POST /api/android/travel-events {"id":"id","attempt_id":"","stage":"roleplay_selected","owner":"one","format":"doctor"}""", requests.single())
     }
 
+    @Test fun lessonTelemetryIsSeparateFromTheLearnerAnswer() = runBlocking {
+        val event = ru.neriva.app.data.repo.StudyEvent("id", "attempt", "answer_checked", "one", "text")
+        assertEquals(true, api.sendStudyEvent(event))
+        assertEquals("""POST /api/android/lesson-events {"id":"id","attempt_id":"attempt","stage":"answer_checked","owner":"one","format":"text"}""", requests.single())
+    }
+
     @Test fun tripUsesDedicatedAndroidEndpoint() = runBlocking {
-        val event = ru.neriva.app.data.repo.TravelEvent("id", "attempt", "travel_scene", "one")
-        assertEquals(true, api.travelEvent(event).stored)
+        val event = ru.neriva.app.data.repo.StudyEvent("id", "attempt", "travel_scene", "one")
+        assertEquals(true, api.sendStudyEvent(event))
         assertEquals("""POST /api/android/travel-events {"id":"id","attempt_id":"attempt","stage":"travel_scene","owner":"one"}""", requests.single())
     }
 

@@ -21,7 +21,7 @@ type TravelCounts = {
 };
 
 type Routes = TravelCounts & {
-  android?: TravelCounts & { scenes?: Record<string, number> };
+  android?: TravelCounts & { scenes?: Record<string, number>; lesson_started?: number; lesson_completed?: number };
   lesson_started: number; lesson_completed: number; scenes: Record<string, number>;
 };
 
@@ -126,15 +126,24 @@ function RouteReport({ routes: r }: { routes: Routes }) {
       <SceneChoices scenes={r.scenes} title="Выбор сцен в веб-каталоге" />
     </div>
     {r.android && <div className="owner-split">
-      <section aria-label="Поездка на Android">
-        <h3>«Поездка» на Android</h3>
-        {r.android.travel_started ? <dl className="owner-finance">
-          <div><dt>Завершили маршрут</dt><dd>{rate(r.android.travel_completed, r.android.travel_started)}</dd></div>
-          <div><dt>Открыли ответ при повторении</dt><dd>{rate(r.android.travel_review, r.android.travel_completed)}</dd></div>
-          <div><dt>Перешли в «Ресторан»</dt><dd>{rate(r.android.travel_scene, r.android.travel_completed)}</dd></div>
-        </dl> : <p>За этот период нет данных о старте маршрута на Android.</p>}
+      <div>
+        <section aria-label="Поездка на Android">
+          <h3>«Поездка» на Android</h3>
+          {r.android.travel_started ? <dl className="owner-finance">
+            <div><dt>Завершили маршрут</dt><dd>{rate(r.android.travel_completed, r.android.travel_started)}</dd></div>
+            <div><dt>Открыли ответ при повторении</dt><dd>{rate(r.android.travel_review, r.android.travel_completed)}</dd></div>
+            <div><dt>Перешли в «Ресторан»</dt><dd>{rate(r.android.travel_scene, r.android.travel_completed)}</dd></div>
+          </dl> : <p>За этот период нет данных о старте маршрута на Android.</p>}
+        </section>
+        {r.android.lesson_started !== undefined && r.android.lesson_completed !== undefined &&
+          <section aria-label="Обычный урок на Android">
+            <h3>Обычный урок на Android</h3>
+            <dl className="owner-finance">
+              <div><dt>Получили проверку среди начавших</dt><dd>{rate(r.android.lesson_completed, r.android.lesson_started)}</dd></div>
+            </dl>
+          </section>}
         <p>Действия без сети попадают в отчёт при синхронизации.</p>
-      </section>
+      </div>
       {r.android.scenes && <SceneChoices scenes={r.android.scenes} title="Выбор сцен на Android" />}
     </div>}
     <p>Веб и Android считаются отдельно. Ученик учитывается один раз в каждом показателе. Для «Поездки» считаем три верных ответа после открытия маршрута, для урока — проверенный ответ после получения задания. Начало и результат должны попасть в один период.</p>
