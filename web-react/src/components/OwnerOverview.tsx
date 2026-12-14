@@ -16,7 +16,13 @@ type TransferGroup = {
   voice_calls: number; voice_priced: number; voice_credits: number;
 };
 
+type Routes = {
+  travel_started: number; travel_completed: number; travel_review: number; travel_scene: number;
+  lesson_started: number; lesson_completed: number; scenes: Record<string, number>;
+};
+
 type Overview = {
+  routes?: Routes;
   premium_transfer?: TransferGroup[];
   premium_transfer_enabled?: boolean;
   profiles: number; accounts: number; active: number; premium: number;
@@ -79,6 +85,42 @@ function TransferReport({ groups, enabled }: { groups: TransferGroup[]; enabled:
   </section>;
 }
 
+const topicNames: Record<string, string> = {
+  restaurant: "Ресторан", work: "Работа", travel: "Путешествие", exam: "Экзамен",
+  "small-talk": "Знакомство", hotel: "Отель", shopping: "Покупки", doctor: "У врача",
+  "job-interview": "Собеседование", bank: "Банк и оплата",
+};
+
+function RouteReport({ routes: r }: { routes: Routes }) {
+  const topics = Object.entries(r.scenes).sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+  const rate = (value: number, base: number) => base ? percent.format(value / base) + " · " + value + " из " + base : "Нет данных";
+  return <section aria-label="Учебные маршруты">
+    <div className="owner-tools"><h3>Учебные маршруты</h3><span>Английский · русский интерфейс</span></div>
+    <div className="owner-split">
+      <section>
+        <h3>Завершили среди начавших</h3>
+        <dl className="owner-finance">
+          <div><dt>Маршрут «Поездка»</dt><dd>{rate(r.travel_completed, r.travel_started)}</dd></div>
+          <div><dt>Обычный урок</dt><dd>{rate(r.lesson_completed, r.lesson_started)}</dd></div>
+        </dl>
+        <h3>После «Поездки»</h3>
+        <dl className="owner-finance">
+          <div><dt>Открыли ответ при повторении</dt><dd>{rate(r.travel_review, r.travel_completed)}</dd></div>
+          <div><dt>Перешли в «Ресторан»</dt><dd>{rate(r.travel_scene, r.travel_completed)}</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h3>Выбор сцен в каталоге</h3>
+        {topics.length ? <dl className="owner-finance owner-topics">
+          {topics.map(([topic, count]) => <div key={topic}><dt>{topicNames[topic]}</dt><dd>{number.format(count)}</dd></div>)}
+        </dl> : <p>Пока нет данных о выборе сцен.</p>}
+        <p>Число учеников по каждой теме. Переходы из маршрута не учитываются.</p>
+      </section>
+    </div>
+    <p>За выбранный период в вебе. Ученик учитывается один раз в каждом показателе. Для «Поездки» считаем три верных ответа после открытия маршрута, для урока — проверенный ответ после получения задания. Начало и результат должны попасть в один период.</p>
+  </section>;
+}
+
 function Report({ data }: { data: Overview }) {
   const [metric, setMetric] = useState<Metric>("active");
   const { days, retention: r, tracking_since: since } = data;
@@ -118,6 +160,7 @@ function Report({ data }: { data: Overview }) {
         <p>Считаем возврат через 1 и 7 дней после первого учебного события. Учитываем тех, у кого день возврата попал в выбранный период и уже завершился.</p>
       </section>
     </div>
+    {data.routes && <RouteReport routes={data.routes} />}
     {data.premium_transfer && <TransferReport groups={data.premium_transfer} enabled={Boolean(data.premium_transfer_enabled)} />}
     <div className="owner-tools">
       <h3>Динамика</h3><span>{first} — {last} · UTC</span>

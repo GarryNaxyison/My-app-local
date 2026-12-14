@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -48,8 +49,15 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONRequest(w, r, &input) {
 		return
 	}
-	stages := []string{"today_opened", "lesson_started", "answer_submitted", "answer_checked", "retry_submitted", "review_due", "transfer_completed", "premium_transfer_shown", "premium_transfer_clicked"}
+	stages := []string{"today_opened", "lesson_started", "answer_submitted", "answer_checked", "retry_submitted", "review_due", "transfer_completed", "premium_transfer_shown", "premium_transfer_clicked", "travel_started", "travel_completed", "travel_review", "travel_scene", "roleplay_selected"}
 	formats := []string{"", "text", "voice"}
+	if input.Stage == "roleplay_selected" {
+		formats = []string{"restaurant", "work", "travel", "exam", "small-talk", "hotel", "shopping", "doctor", "job-interview", "bank"}
+	}
+	if strings.HasPrefix(input.Stage, "travel_") && input.AttemptID == "" {
+		writeAPIError(w, 400, "Missing route attempt.")
+		return
+	}
 	if !learningEventID.MatchString(input.ID) || (input.AttemptID != "" && !learningEventID.MatchString(input.AttemptID)) || !slices.Contains(stages, input.Stage) ||
 		!slices.Contains(formats, input.Format) || input.ElapsedMS < 0 || input.ElapsedMS > 86400000 {
 		writeAPIError(w, http.StatusBadRequest, "Invalid learning event.")
@@ -81,9 +89,11 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"stored": n > 0})
 		return
 	}
+	// Record eligibility at event time, so later language changes do not rewrite the cohort.
+	pilot := normalizeLearningLanguage(user.LearningLanguage) == "en" && normalizeInterfaceLanguage(user.InterfaceLanguage) == "ru"
 	_, err = storage.db.ExecContext(r.Context(), `INSERT INTO learning_events
-		(telegram_id,event_id,attempt_id,stage,format,elapsed_ms,created_at) VALUES (?,?,?,?,?,?,?)
-		ON CONFLICT(telegram_id,event_id) DO NOTHING`, user.TelegramID, input.ID, input.AttemptID, input.Stage, input.Format, input.ElapsedMS, formatDBTime(time.Now()))
+		(telegram_id,event_id,attempt_id,stage,format,elapsed_ms,created_at,travel_pilot) VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT(telegram_id,event_id) DO NOTHING`, user.TelegramID, input.ID, input.AttemptID, input.Stage, input.Format, input.ElapsedMS, formatDBTime(time.Now()), pilot)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "Could not store learning event.")
 		return

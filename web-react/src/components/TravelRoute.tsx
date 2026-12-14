@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { recordLearningEvent } from "../lib/learningEvents";
 import { Button } from "./ui/button";
 import { WordCardPrint } from "./WordCardPrint";
 
@@ -14,7 +15,17 @@ const lessons = [
   { ru: "В ресторане", en: "At the restaurant", prompt: "Could I see the ___ before I order?", choices: ["platform", "reservation", "menu"] },
 ] as const;
 
-function TravelWordReview({ russian }: { russian: boolean }) {
+const stops = [
+  { name: "Отель", en: "Hotel", goal: "Скажите на стойке, что номер уже забронирован.", goalEn: "Tell reception you already booked a room." },
+  { name: "Вокзал", en: "Station", goal: "Попросите билет на ближайший поезд.", goalEn: "Ask for a ticket on the next train." },
+  { name: "Ресторан", en: "Restaurant", goal: "Попросите меню, чтобы выбрать блюдо.", goalEn: "Ask to see the menu before ordering." },
+];
+
+const meanings: Record<string, string> = {
+  menu: "меню", platform: "платформа", room: "номер", reservation: "бронирование",
+};
+
+function TravelWordReview({ russian, onReview }: { russian: boolean; onReview: () => void }) {
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const card = cards[index];
@@ -31,7 +42,7 @@ function TravelWordReview({ russian }: { russian: boolean }) {
             setRevealed(false);
           }}>{russian ? "Следующее слово" : "Next word"}</Button>
         </>
-      ) : <Button type="button" variant="outline" onClick={() => setRevealed(true)}>{russian ? "Показать ответ" : "Show answer"}</Button>}
+      ) : <Button type="button" variant="outline" onClick={() => { onReview(); setRevealed(true); }}>{russian ? "Показать ответ" : "Show answer"}</Button>}
     </details>
   );
 }
@@ -46,7 +57,31 @@ export function TravelRoute({ russian, owner, onRoleplay }: { russian: boolean; 
       return 0;
     }
   });
-  const [wrong, setWrong] = useState(false);
+  const attemptKey = storageKey + ":attempt";
+  const attempt = useRef<string>("");
+  const tracked = useRef(new Set<string>());
+  function track(stage: "travel_started" | "travel_completed" | "travel_scene" | "travel_review") {
+    if (!globalThis.crypto?.randomUUID || tracked.current.has(stage)) return;
+    if (!attempt.current) {
+      try { attempt.current = localStorage.getItem(attemptKey) || ""; } catch { /* Session only. */ }
+    }
+    if (stage === "travel_started") {
+      if (attempt.current) return;
+      attempt.current = crypto.randomUUID();
+      try { localStorage.setItem(attemptKey, attempt.current); } catch { /* Session only. */ }
+    }
+    if (!attempt.current) return;
+    tracked.current.add(stage);
+    recordLearningEvent(stage, "", 0, attempt.current);
+  }
+  function repeat() {
+    saveStep(0);
+    tracked.current.clear();
+    attempt.current = "";
+    try { localStorage.removeItem(attemptKey); } catch { /* Session only. */ }
+    track("travel_started");
+  }
+  const [wrong, setWrong] = useState("");
   const lesson = lessons[step];
   function saveStep(next: number) {
     setStep(next);
@@ -57,33 +92,47 @@ export function TravelRoute({ russian, owner, onRoleplay }: { russian: boolean; 
     }
   }
   return (
-    <details className="v2-panel travel-route">
+    <details className="v2-panel travel-route" onToggle={event => {
+      if (event.currentTarget.open && step === 0) track("travel_started");
+    }}>
       <summary>{russian ? "Маршрут «Поездка»" : "Travel practice route"}</summary>
       <p>{russian ? "Три коротких задания на английском" : "Three short exercises in English"} · {step}/{lessons.length}</p>
+      <ol className="travel-stops" aria-label={russian ? "Этапы поездки" : "Travel steps"}>
+        {stops.map((stop, i) => <li key={stop.en} aria-current={step === i ? "step" : undefined} data-done={i < step}>
+          <span>{i < step ? "✓" : i + 1}</span>{russian ? stop.name : stop.en}
+        </li>)}
+      </ol>
       {lesson ? (
         <>
           <h3>{russian ? lesson.ru : lesson.en}</h3>
-          <p lang="en">{lesson.prompt}</p>
+          <p>{russian ? stops[step].goal : stops[step].goalEn}</p>
+          <p className="travel-sentence" lang="en">{lesson.prompt}</p>
           <div className="home-insights-v2__actions">
             {lesson.choices.map((choice) => (
               <Button key={choice} lang="en" type="button" variant="outline" onClick={() => {
+                if (step === 0) track("travel_started");
                 if (choice !== cards[step].word) {
-                  setWrong(true);
+                  setWrong(choice);
                   return;
                 }
-                setWrong(false);
+                setWrong("");
+                if (step + 1 === lessons.length) track("travel_completed");
                 saveStep(step + 1);
               }}>{choice}</Button>
             ))}
           </div>
-          {wrong && <p role="status">{russian ? "Попробуйте ещё раз." : "Try again."}</p>}
+          {wrong && <p className="travel-hint" role="status">{russian
+            ? `${wrong[0].toUpperCase() + wrong.slice(1)} — «${meanings[wrong]}». Здесь нужно слово «${cards[step].translation}». Попробуйте ещё раз.`
+            : "Try again. " + stops[step].goalEn}</p>}
         </>
       ) : (
         <>
           <p role="status">{russian ? "Все задания выполнены. Повторите фразы или попробуйте сцену «Ресторан»." : "All exercises complete. Review the phrases or try the Restaurant scene."}</p>
-          <Button type="button" onClick={onRoleplay}>{russian ? "Начать сцену «Ресторан»" : "Start the Restaurant scene"}</Button>
-          <Button type="button" variant="outline" onClick={() => saveStep(0)}>{russian ? "Повторить маршрут" : "Repeat the route"}</Button>
-          <TravelWordReview russian={russian} />
+          <div className="home-insights-v2__actions">
+          <Button type="button" onClick={() => { track("travel_scene"); onRoleplay(); }}>{russian ? "Начать сцену «Ресторан»" : "Start the Restaurant scene"}</Button>
+          <Button type="button" variant="outline" onClick={repeat}>{russian ? "Повторить маршрут" : "Repeat the route"}</Button>
+          </div>
+          <TravelWordReview russian={russian} onReview={() => track("travel_review")} />
           <WordCardPrint items={cards} russian={russian} />
         </>
       )}

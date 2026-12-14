@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -114,5 +115,77 @@ func TestOwnerMetrics(t *testing.T) {
 	}
 	if data["tracking_since"] == "" {
 		t.Fatal("missing tracking date")
+	}
+}
+
+func TestOwnerRouteEvents(t *testing.T) {
+	api, s, cookie := newTestWebAPI(t)
+	api.cfg.OwnerID = "-42"
+	const a = "11111111-1111-4111-8111-111111111111"
+	const b = "22222222-2222-4222-8222-222222222222"
+	seq := 0
+	send := func(stage, attempt, format string, want int) {
+		t.Helper()
+		seq++
+		status, _ := requestJSONRaw(t, api, cookie, "POST", "/api/learning-events", map[string]any{"id": fmt.Sprintf("aaaaaaaa-1111-4111-8111-%012d", seq), "attempt_id": attempt, "stage": stage, "format": format})
+		if status != want {
+			t.Fatalf("%s: %d", stage, status)
+		}
+	}
+	send("travel_started", "", "", 400)
+	send("roleplay_selected", "", "private free text", 400)
+	send("travel_started", a, "", 200)
+	send("travel_completed", b, "", 200)
+	send("lesson_started", a, "", 200)
+	send("answer_checked", a, "text", 200)
+	send("roleplay_selected", "", "hotel", 200)
+	send("roleplay_selected", "", "hotel", 200)
+	read := func() map[string]any {
+		data := requestJSON(t, api, cookie, "GET", "/api/owner/overview", nil)
+		routes, ok := data["routes"].(map[string]any)
+		if !ok {
+			t.Fatal("missing route report")
+		}
+		return routes
+	}
+	group := read()
+	if group["travel_started"] != 1.0 || group["travel_completed"] != 0.0 || group["lesson_completed"] != 1.0 {
+		t.Fatal(group)
+	}
+	send("travel_completed", a, "", 200)
+	send("travel_completed", a, "", 200)
+	send("travel_review", a, "", 200)
+	send("travel_scene", a, "", 200)
+	send("travel_started", b, "", 200)
+	if err := s.setLearningLanguage(-42, "de"); err != nil {
+		t.Fatal(err)
+	}
+	send("roleplay_selected", "", "bank", 200)
+	group = read()
+	scenes := group["scenes"].(map[string]any)
+	if group["travel_started"] != 1.0 || group["travel_completed"] != 1.0 || group["travel_review"] != 1.0 || group["travel_scene"] != 1.0 || len(scenes) != 1 || scenes["hotel"] != 1.0 {
+		t.Fatal(group)
+	}
+}
+
+func TestOwnerRoutesPeriodAndIsolation(t *testing.T) {
+	_, s, _ := newTestWebAPI(t)
+	for _, event := range []struct {
+		user       int
+		stage, day string
+	}{
+		{1, "travel_started", "2026-12-01"}, {1, "travel_completed", "2026-12-02"},
+		{2, "travel_started", "2026-12-02"}, {2, "travel_completed", "2026-12-04"},
+		{3, "travel_completed", "2026-12-03"}, {4, "travel_started", "2026-12-02"},
+		{5, "travel_completed", "2026-12-02"}, {5, "travel_started", "2026-12-03"},
+	} {
+		if _, err := s.db.Exec(`INSERT INTO learning_events(telegram_id,event_id,stage,format,elapsed_ms,created_at,travel_pilot,attempt_id)
+ VALUES(?,?,?,'',0,?,1,'same')`, event.user, event.stage, event.stage, event.day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := s.ownerReport(context.Background(), "2026-12-02", "2026-12-04", time.Now())
+	if err != nil || r.Routes.TravelStarted != 3 || r.Routes.TravelCompleted != 0 {
+		t.Fatalf("%+v %v", r.Routes, err)
 	}
 }

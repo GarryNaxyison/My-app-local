@@ -95,7 +95,62 @@ type ownerTransfer struct {
 	Credits    float64 `json:"voice_credits"`
 }
 
+type ownerRoutes struct {
+	TravelStarted   int            `json:"travel_started"`
+	TravelCompleted int            `json:"travel_completed"`
+	TravelReview    int            `json:"travel_review"`
+	TravelScene     int            `json:"travel_scene"`
+	LessonStarted   int            `json:"lesson_started"`
+	LessonCompleted int            `json:"lesson_completed"`
+	Scenes          map[string]int `json:"scenes"`
+}
+
+func readOwnerRoutes(ctx context.Context, tx *sql.Tx, start, end string) (ownerRoutes, error) {
+	r := ownerRoutes{Scenes: map[string]int{}}
+	err := tx.QueryRowContext(ctx, `
+ WITH attempts AS (
+ SELECT telegram_id,attempt_id,
+ min(julianday(created_at)) FILTER(WHERE stage='travel_started') ts,
+ max(julianday(created_at)) FILTER(WHERE stage='travel_completed') tc,
+ max(julianday(created_at)) FILTER(WHERE stage='travel_review') tr,
+ max(julianday(created_at)) FILTER(WHERE stage='travel_scene') scene,
+ min(julianday(created_at)) FILTER(WHERE stage='lesson_started') ls,
+ max(julianday(created_at)) FILTER(WHERE stage='answer_checked') lc
+ FROM learning_events
+ WHERE created_at>=?1 AND created_at<?2 AND surface='web' AND travel_pilot=1 AND attempt_id<>''
+ AND stage IN ('travel_started','travel_completed','travel_review','travel_scene','lesson_started','answer_checked')
+ GROUP BY telegram_id,attempt_id
+ )
+ SELECT count(DISTINCT telegram_id) FILTER(WHERE ts IS NOT NULL),
+ count(DISTINCT telegram_id) FILTER(WHERE tc>=ts),
+ count(DISTINCT telegram_id) FILTER(WHERE tc>=ts AND tr>=tc),
+ count(DISTINCT telegram_id) FILTER(WHERE tc>=ts AND scene>=tc),
+ count(DISTINCT telegram_id) FILTER(WHERE ls IS NOT NULL),
+ count(DISTINCT telegram_id) FILTER(WHERE lc>=ls)
+ FROM attempts`, start, end).Scan(&r.TravelStarted, &r.TravelCompleted, &r.TravelReview, &r.TravelScene, &r.LessonStarted, &r.LessonCompleted)
+	if err != nil {
+		return r, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT format,count(DISTINCT telegram_id) FROM learning_events
+ WHERE created_at>=? AND created_at<? AND surface='web' AND travel_pilot=1 AND stage='roleplay_selected'
+ GROUP BY format`, start, end)
+	if err != nil {
+		return r, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var topic string
+		var learners int
+		if err := rows.Scan(&topic, &learners); err != nil {
+			return r, err
+		}
+		r.Scenes[topic] = learners
+	}
+	return r, rows.Err()
+}
+
 type ownerReport struct {
+	Routes          ownerRoutes     `json:"routes"`
 	TransferEnabled bool            `json:"premium_transfer_enabled"`
 	Transfer        []ownerTransfer `json:"premium_transfer"`
 	Accounts        int             `json:"accounts"`
@@ -196,5 +251,9 @@ func (s *sqliteStore) ownerReport(ctx context.Context, start, end string, now ti
 		g.Variant = strings.TrimPrefix(g.Variant, "premium_transfer_")
 		report.Transfer = append(report.Transfer, g)
 	}
-	return report, groups.Err()
+	if err := groups.Err(); err != nil {
+		return report, err
+	}
+	report.Routes, err = readOwnerRoutes(ctx, tx, start, end)
+	return report, err
 }

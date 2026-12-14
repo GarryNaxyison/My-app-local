@@ -148,3 +148,45 @@
 .v2-shell--learning .home-grid > .daily-quests-v2 { grid-column: auto; }
 .v2-shell--learning .daily-quests-v2__list { margin-top: 12px; }
 .v2-shell--learning .today-nav-search input[type="search"] { border: 0; box-shadow: none; padding-inline: 2px; }
+
+.travel-route summary {
+  cursor: pointer;
+  padding-block: 12px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+.travel-route .travel-stops {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  margin: 16px 0;
+  list-style: none;
+}
+.travel-stops li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-block: 8px;
+  border-bottom: 3px solid var(--line);
+  color: var(--muted);
+  font-size: 14px;
+}
+.travel-stops li[aria-current] { border-color: #3978e9; color: var(--text); font-weight: 700; }
+.travel-stops li[data-done="true"] { border-color: #219879; }
+.travel-route .travel-sentence {
+  font-size: clamp(18px, 2vw, 23px);
+  margin: 16px 0;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.travel-route .travel-hint {
+  border-inline-start: 3px solid #d59a35;
+  padding: 8px 12px;
+  margin-top: 12px;
+}
+.travel-route button { min-height: 44px; }
+@media (max-width: 540px) {
+  .travel-stops li { align-items: flex-start; flex-direction: column; font-size: 13px; }
+  .travel-route .home-insights-v2__actions { display: grid; grid-template-columns: 1fr; }
+}

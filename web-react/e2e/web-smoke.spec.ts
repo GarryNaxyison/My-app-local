@@ -1108,7 +1108,42 @@ test("Today links study goals to roleplay and mistakes", async ({ page }) => {
   await expect(page.locator(".context-display--mistakes")).toBeVisible();
 });
 
+test("catalog choices report the selected topic without dialogue text", async ({page}) => {
+  await page.goto("/app/?view=roleplay");
+  const selected = page.waitForRequest(r => r.url().endsWith("/api/learning-events") && r.postDataJSON().stage === "roleplay_selected", {timeout:4000});
+  await page.locator(".roleplay-grid-v2 button").first().click();
+  expect((await selected).postDataJSON()).toEqual({id:expect.any(String),stage:"roleplay_selected",format:"restaurant",elapsed_ms:0});
+});
+
+test("travel route hints guide retries and a repeat starts a fresh attempt", async ({page},testInfo) => {
+  const attempts: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/api/learning-events") && request.postDataJSON().stage === "travel_started") {
+      attempts.push(request.postDataJSON().attempt_id);
+    }
+  });
+  await page.goto("/app/?view=home");
+  const route = page.locator(".travel-route");
+  await route.locator("summary").first().click();
+  await expect(route).toContainText("номер уже забронирован", {timeout:2000});
+  await route.getByRole("button",{name:"menu", exact:true}).click();
+  await expect(route.getByRole("status")).toContainText("Menu");
+  await expect(route.locator("[aria-current=step]")).toContainText("Отель");
+  await route.screenshot({path:testInfo.outputPath("travel.png"),animations:"disabled",scale:"css"});
+  for (const word of ["reservation","ticket","menu"]) {
+    await route.getByRole("button",{name:word,exact:true}).click();
+  }
+  await route.getByRole("button",{name:"Повторить маршрут"}).click();
+  await expect(route).toContainText("0/3");
+  await expect.poll(() => new Set(attempts).size).toBe(2);
+  await expect(route.locator(".travel-word-review")).toHaveCount(0);
+});
+
 test("travel route unlocks printable cards after three exercises", async ({ page }) => {
+  const events: {stage:string; attempt_id:string}[] = [];
+  page.on("request", r => {
+    if (r.url().endsWith("/api/learning-events") && /^(travel_|roleplay_selected)/.test(r.postDataJSON().stage)) events.push(r.postDataJSON());
+  });
   await page.goto("/app/?view=home");
   const route = page.locator(".travel-route");
   await route.locator("summary").click();
@@ -1135,6 +1170,9 @@ test("travel route unlocks printable cards after three exercises", async ({ page
   await route.getByRole("button", { name: "Начать сцену «Ресторан»" }).click();
   await expect(page.locator(".roleplay-view-v2--session .roleplay-guidance")).toContainText("Закажите блюдо");
   await expect(page.locator(".roleplay-grid-v2")).toHaveCount(0);
+  await expect.poll(() => events.map(e => e.stage), {timeout:3000}).toEqual(["travel_started","travel_completed","travel_review","travel_scene"]);
+  expect(events[0].attempt_id).toMatch(/^[a-f0-9-]{36}$/);
+  expect(new Set(events.map(e => e.attempt_id)).size).toBe(1);
 });
 
 test("text practice saves edited cards and checks a scenario without losing an answer", async ({ page }, testInfo) => {
@@ -3017,6 +3055,7 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
       accounts: 123 + calls++, premium: 8, active: 15, profiles: 208,
       tracking_since: "2026-12-01T11:00:00Z",
       retention: { d1: 1, d1_base: 4, d7: 0, d7_base: 0 },
+      routes: {travel_started:5,travel_completed:3,travel_review:2,travel_scene:1,lesson_started:4,lesson_completed:1,scenes:{hotel:5,work:2}},
       premium_transfer_enabled: false,
       premium_transfer: length === 30 ? [] : [{ variant: "offer", learners: 4, purchasers: 1, shown: 3, clicked: 2, after_click: 1, day_seven_returns: 2,
         free_started: 3, free_completed: 2, voice_calls: 5, voice_priced: 3, voice_credits: 0.125 }],
@@ -3043,6 +3082,11 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await expect(panel).toContainText("66,7");
   await expect(panel).toContainText("0,125");
   await expect(panel).toContainText("3 из 5");
+  const routes = panel.getByRole("region", {name:"Учебные маршруты"});
+  await expect(routes).toContainText("60");
+  await expect(routes).toContainText("1 из 4");
+  await expect(routes).toContainText("2 из 3");
+  await expect(routes.locator(".owner-topics dt").first()).toHaveText("Отель");
   await expect(panel).toContainText("Пока нет участников с полным периодом наблюдения");
   await panel.getByText("По дням", {exact:true}).click();
   await panel.screenshot({ path: testInfo.outputPath("owner-panel.png"), animations: "disabled", scale: "css" });

@@ -95,7 +95,7 @@ import { Button } from "./components/ui/button";
 import { LearningNavigation } from "./components/LearningNavigation";
 import { WordCardPrint } from "./components/WordCardPrint";
 import { TodayReview } from "./components/TodayReview";
-import { recordLearningEvent } from "./lib/learningEvents";
+import { recordLearningEvent, recordScenarioChoice } from "./lib/learningEvents";
 import { TextPractice } from "./components/TextPractice";
 import { LearningGames } from "./components/LearningGames";
 import { TravelRoute } from "./components/TravelRoute";
@@ -6863,6 +6863,7 @@ function RoleplayView({
   const russian = languageCode(user.interface_language) === "ru";
   const isMobileUi = useMobileUiLayout();
   const beginScenario = async (scenario: RoleplayScenario) => {
+    if (russian && user.learning_language === "en") recordScenarioChoice(scenario.id);
     setHintStep(0);
     setRestaurantGoalReached(false);
     setActiveScenario(scenario);
