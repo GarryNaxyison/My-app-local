@@ -986,4 +986,7 @@
     <string name="lesson_preview_failed">Could not play the recording. Try again or record a new answer.</string>
     <string name="lesson_practice_correction">Practise saying the corrected phrase</string>
     <string name="lesson_return_feedback">Back to lesson feedback</string>
+    <string name="speech_discard">Delete recording</string>
+    <string name="speech_resend">Send recording again</string>
+    <string name="speech_upload_failed">Could not get a result. You can resend the recording before leaving this screen.</string>
 </resources>

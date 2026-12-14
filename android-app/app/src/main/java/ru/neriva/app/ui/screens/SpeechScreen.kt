@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewModelScope
@@ -21,12 +20,13 @@ import kotlinx.coroutines.*
 import retrofit2.HttpException
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.R
+import ru.neriva.app.data.api.SpeechAttempt
 import ru.neriva.app.data.api.SpeechProfile
 import ru.neriva.app.data.repo.PracticeRepository
 import ru.neriva.app.ui.components.rememberMicrophone
 import java.io.File
 
-internal class SpeechViewModel : ViewModel() {
+internal class SpeechViewModel : RecordingViewModel() {
     private val repo by lazy { PracticeRepository(NERIVAApp.instance.apiClient) }
     var progress by mutableStateOf(SpeechProgress(""))
         private set
@@ -34,15 +34,13 @@ internal class SpeechViewModel : ViewModel() {
         private set
     var profile by mutableStateOf<SpeechProfile?>(null)
         private set
-    var busy by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<Int?>(null)
 
     fun sampleReceived() {
         profile = profile?.afterSample()
     }
 
     fun select(target: String) {
+        if (clip != null) return
         progress = SpeechProgress(target)
         error = null
     }
@@ -59,6 +57,7 @@ internal class SpeechViewModel : ViewModel() {
     }
 
     fun next(shadowing: Boolean) = request {
+        if (clip != null) return@request
         val task = repo.startSpeech(phrase, shadowing)
         require(task.target.isNotBlank())
         phrase = task.target
@@ -66,20 +65,25 @@ internal class SpeechViewModel : ViewModel() {
         select(phrase)
     }
 
-    fun check(file: File, shadowing: Boolean) {
-        if (busy) {
-            file.delete()
+    fun submitRecording(shadowing: Boolean) {
+        if (clip == null || profile?.canRecord == false) return
+        request { checkDraft(shadowing, repo::checkSpeech) }
+    }
+
+    internal suspend fun checkDraft(
+        shadowing: Boolean,
+        send: suspend (File, String, Boolean) -> SpeechAttempt,
+    ) {
+        val file = clip ?: return
+        stopPreview()
+        if (!withContext(Dispatchers.IO) { file.hasAudio() }) {
+            error = R.string.speech_unclear
             return
         }
-        request {
-            try {
-                val result = repo.checkSpeech(file, progress.target, shadowing)
-                profile = result.user ?: profile
-                progress = progress.accept(result)
-            } finally {
-                file.delete()
-            }
-        }
+        val result = send(file, progress.target, shadowing)
+        profile = result.user ?: profile
+        progress = progress.accept(result)
+        replaceClip(null)
     }
 
     private fun request(action: suspend () -> Unit) {
@@ -95,7 +99,7 @@ internal class SpeechViewModel : ViewModel() {
                 error = when ((e as? HttpException)?.code()) {
                     402 -> R.string.speech_premium
                     429 -> R.string.speech_limit
-                    else -> R.string.request_failed
+                    else -> if (clip != null) R.string.speech_upload_failed else R.string.request_failed
                 }
             } finally {
                 busy = false
@@ -131,8 +135,10 @@ private fun SpeechScreen(navController: NavHostController, shadowing: Boolean, c
     val scope = rememberCoroutineScope()
     val state = vm.progress
     var playback by remember { mutableStateOf<Job?>(null) }
-    val mic = rememberMicrophone({ vm.error = it }) { vm.check(it, shadowing) }
+    val mic = rememberMicrophone({ vm.error = it }, vm::replaceClip)
     val ready = !mic.recording && !vm.busy && playback == null
+    val showFeedback = !mic.recording && vm.clip == null
+    val canSwitch = ready && showFeedback
     val available = vm.profile?.canRecord != false
     val scroll = rememberScrollState()
     LifecycleStartEffect(Unit) {
@@ -158,7 +164,7 @@ private fun SpeechScreen(navController: NavHostController, shadowing: Boolean, c
                         Text(stringResource(R.string.pronunciation_target), style = MaterialTheme.typography.labelLarge)
                         Text(state.target, style = MaterialTheme.typography.headlineSmall)
                         OutlinedButton(
-                            enabled = (ready && available) || playback != null,
+                            enabled = (ready && available && !vm.previewing) || playback != null,
                             onClick = {
                                 if (playback != null) playback?.cancel()
                                 else {
@@ -185,21 +191,30 @@ private fun SpeechScreen(navController: NavHostController, shadowing: Boolean, c
                 }
                 VoiceAllowance(vm.profile)
                 if (available) Text(stringResource(R.string.speech_sample_cost), style = MaterialTheme.typography.bodySmall)
-                Button(
-                    enabled = mic.recording || (ready && available),
-                    onClick = mic.toggle, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (mic.recording)
-                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-                ) {
-                    Text(stringResource(if (mic.recording) R.string.speech_submit else R.string.record_voice))
+                RecordingControls(vm, mic, vm.busy || playback != null, available)
+                if (vm.clip != null && !mic.recording) {
+                    Button(
+                        enabled = ready && available,
+                        onClick = { vm.submitRecording(shadowing) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) {
+                        Text(stringResource(when {
+                            vm.busy -> R.string.lesson_checking
+                            vm.error == R.string.speech_upload_failed -> R.string.speech_resend
+                            else -> R.string.lesson_send_audio
+                        }))
+                    }
+                    TextButton(enabled = ready, onClick = { vm.replaceClip(null) }) {
+                        Text(stringResource(R.string.speech_discard))
+                    }
                 }
             }
             if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             vm.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-            if (state.retry) Text(stringResource(R.string.speech_unclear), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (state.report != null) SpeechResult(state, ready, shadowing, vm::select)
-            if (state.target != vm.phrase) {
-                OutlinedButton(enabled = ready, onClick = { vm.select(vm.phrase) }) {
+            if (showFeedback && state.retry) Text(stringResource(R.string.speech_unclear), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (showFeedback && state.report != null) SpeechResult(state, canSwitch, shadowing, vm::select)
+            if (showFeedback && state.target != vm.phrase) {
+                OutlinedButton(enabled = canSwitch, onClick = { vm.select(vm.phrase) }) {
                     Text(stringResource(R.string.speech_full_phrase))
                 }
             }
@@ -208,7 +223,7 @@ private fun SpeechScreen(navController: NavHostController, shadowing: Boolean, c
                     Text(stringResource(R.string.lesson_return_feedback))
                 }
             } else {
-                TextButton(enabled = ready, onClick = { vm.next(shadowing) }) {
+                TextButton(enabled = canSwitch, onClick = { vm.next(shadowing) }) {
                     Text(stringResource(if (vm.phrase.isBlank()) R.string.retry else R.string.next_phrase))
                 }
             }

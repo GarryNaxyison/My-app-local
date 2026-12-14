@@ -983,4 +983,7 @@
     <string name="lesson_preview_failed">Не удалось воспроизвести запись. Попробуйте ещё раз или запишите ответ заново.</string>
     <string name="lesson_practice_correction">Произнести исправленную фразу</string>
     <string name="lesson_return_feedback">Вернуться к разбору урока</string>
+    <string name="speech_discard">Удалить запись</string>
+    <string name="speech_resend">Отправить запись ещё раз</string>
+    <string name="speech_upload_failed">Не удалось получить результат. Пока вы на этом экране, запись можно отправить ещё раз.</string>
 </resources>

@@ -151,38 +151,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                 val allowed = profile?.canRecord != false
                 if (voiceMode) {
                     if (!busy) VoiceAllowance(profile)
-                    androidx.lifecycle.compose.LifecycleResumeEffect(submission) {
-                        onPauseOrDispose { submission.stopPreview() }
-                    }
-                    submission.clip?.let { file ->
-                        if (!busy && !mic.recording) {
-                            val duration = remember(file) { lessonClipDuration(file.length()) }
-                            Text(stringResource(R.string.lesson_clip_ready, duration))
-                            OutlinedButton(
-                                onClick = submission::togglePreview,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            ) {
-                                Text(stringResource(if (submission.previewing) R.string.lesson_stop_preview else R.string.lesson_preview))
-                            }
-                            if (submission.previewFailed) {
-                                Text(stringResource(R.string.lesson_preview_failed), color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                    OutlinedButton(
-                        enabled = !busy && (allowed || mic.recording),
-                        onClick = {
-                            submission.stopPreview()
-                            mic.toggle()
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    ) {
-                        Text(stringResource(when {
-                            mic.recording -> R.string.lesson_stop
-                            submission.clip != null -> R.string.lesson_rerecord
-                            else -> R.string.lesson_record
-                        }))
-                    }
+                    RecordingControls(submission, mic, busy, allowed)
                 } else {
                     OutlinedTextField(
                         value = answer, onValueChange = { answer = it }, enabled = !busy,

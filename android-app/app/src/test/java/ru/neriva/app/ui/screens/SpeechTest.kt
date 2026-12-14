@@ -11,6 +11,86 @@ import ru.neriva.app.audio.isVoiceCacheFile
 import ru.neriva.app.data.api.*
 
 class SpeechTest {
+    @Test fun uploadFailureKeepsTheSameTargetAndAudioUntilManualRetry() = kotlinx.coroutines.runBlocking {
+        val vm = SpeechViewModel()
+        vm.useCorrection("I went home.")
+        val file = File.createTempFile("voice-", ".wav")
+        try {
+            file.writeBytes(ByteArray(44) + byteArrayOf(1, 2))
+            vm.replaceClip(file)
+            vm.select("went")
+            assertEquals("I went home.", vm.progress.target)
+            val failure = runCatching {
+                vm.checkDraft(false) { _, _, _ -> throw java.io.IOException() }
+            }
+            assertTrue(failure.exceptionOrNull() is java.io.IOException)
+            assertEquals(file, vm.clip)
+            assertTrue(file.exists())
+            vm.checkDraft(false) { recording, target, shadowing ->
+                assertEquals(file, recording)
+                assertEquals("I went home.", target)
+                assertFalse(shadowing)
+                SpeechAttempt(target = target, score = 84)
+            }
+            assertEquals(84, vm.progress.report?.score)
+            assertNull(vm.clip)
+            assertFalse(file.exists())
+            vm.select("went")
+            assertEquals("went", vm.progress.target)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun replacingAndDiscardingAClipKeepsThePriorScore() = kotlinx.coroutines.runBlocking {
+        val vm = SpeechViewModel()
+        vm.select("Hello")
+        val first = File.createTempFile("voice-", ".wav")
+        val second = File.createTempFile("voice-", ".wav")
+        val third = File.createTempFile("voice-", ".wav")
+        try {
+            first.writeBytes(ByteArray(44) + byteArrayOf(1, 2))
+            vm.replaceClip(first)
+            vm.checkDraft(true) { _, target, _ -> SpeechAttempt(target, score = 72) }
+            vm.replaceClip(second)
+            vm.replaceClip(third)
+            assertFalse(second.exists())
+            assertTrue(third.exists())
+            vm.replaceClip(null)
+            assertFalse(third.exists())
+            assertEquals(72, vm.progress.report?.score)
+        } finally {
+            listOf(first, second, third).forEach { it.delete() }
+        }
+    }
+
+    @Test fun shadowingRejectsSilenceAndRetainsUnscoredDraftUntilDiscard() = kotlinx.coroutines.runBlocking {
+        val vm = SpeechViewModel()
+        vm.select("Ready")
+        val file = File.createTempFile("voice-", ".wav")
+        try {
+            file.writeBytes(ByteArray(80))
+            vm.replaceClip(file)
+            vm.checkDraft(true) { _, _, _ -> error("silent upload") }
+            assertNotNull(vm.error)
+            assertTrue(file.exists())
+            file.appendBytes(byteArrayOf(1, 2))
+            val failed = runCatching {
+                vm.checkDraft(true) { _, target, shadowing ->
+                    assertTrue(shadowing)
+                    SpeechAttempt(target = target)
+                }
+            }
+            assertTrue(failed.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(file.exists())
+            vm.replaceClip(null)
+            assertFalse(file.exists())
+            assertNull(vm.error)
+        } finally {
+            file.delete()
+        }
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test fun lessonRetryOnlyUsesTheExplicitCorrection() {
