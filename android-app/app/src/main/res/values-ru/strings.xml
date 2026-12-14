@@ -986,4 +986,5 @@
     <string name="speech_discard">Удалить запись</string>
     <string name="speech_resend">Отправить запись ещё раз</string>
     <string name="speech_upload_failed">Не удалось получить результат. Пока вы на этом экране, запись можно отправить ещё раз.</string>
+    <string name="voice_send_recording">Отправить запись</string>
 </resources>

@@ -114,9 +114,9 @@ class PracticeRepository(private val api: NerivaApi) {
 
     /** Upload a recorded voice message (WAV/AAC) and receive the AI reply. */
     suspend fun sendVoice(audioFile: java.io.File, message: String? = null, sessionId: String? = null): PracticeMessage {
-        val reqFile = audioFile.asRequestBody("audio/*".toMediaTypeOrNull())
+        val reqFile = audioFile.asRequestBody("audio/wav".toMediaTypeOrNull())
         val voicePart = okhttp3.MultipartBody.Part.createFormData(
-            "voice", audioFile.name, reqFile
+            "voice", "recording.wav", reqFile
         )
         val messagePart = message?.takeIf { it.isNotBlank() }
             ?.toRequestBody("text/plain".toMediaTypeOrNull())
@@ -215,7 +215,7 @@ class ToolsRepository(private val api: NerivaApi) {
 
     suspend fun voiceToTextFile(audioFile: java.io.File): VoiceTextResponse {
         val reqFile = audioFile.asRequestBody("audio/wav".toMediaTypeOrNull())
-        return api.voiceToTextMultipart(okhttp3.MultipartBody.Part.createFormData("voice", audioFile.name, reqFile))
+        return api.voiceToTextMultipart(okhttp3.MultipartBody.Part.createFormData("voice", "recording.wav", reqFile))
     }
 
     /** Translate text from an uploaded image (tools photo-translation mode). */

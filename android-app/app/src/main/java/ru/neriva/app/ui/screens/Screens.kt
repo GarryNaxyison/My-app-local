@@ -891,21 +891,17 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    var mode by remember { mutableStateOf("translator") } // translator | voice | image
+    var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("translator") } // translator | voice | image
     var input by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    var voiceProfile by rememberVoiceProfile(mode == "voice")
-    var voiceFile by remember { mutableStateOf<java.io.File?>(null) }
-    val microphone = ru.neriva.app.ui.components.rememberMicrophone({ error = context.getString(it) }) { file ->
-        voiceFile?.delete()
-        voiceFile = file
-        error = null
-    }
+    val voice: VoiceToolState = androidx.lifecycle.viewmodel.compose.viewModel()
+    val initialProfile by rememberVoiceProfile(mode == "voice")
+    val voiceProfile = voice.profile ?: initialProfile
+    val microphone = ru.neriva.app.ui.components.rememberMicrophone({ voice.error = it }, voice::replaceClip)
     val recording = microphone.recording
-    DisposableEffect(Unit) { onDispose { voiceFile?.delete() } }
 
     // Image picker for image-translate mode
     var imageUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -935,15 +931,6 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                         val r = repo.translate(input, sourceLanguage = "auto", targetLanguage = targetLang)
                         result = r.translation ?: r.result ?: r.sourceText
                     }
-                    "voice" -> {
-                        val f = voiceFile ?: throw IllegalStateException(ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice))
-                        val r = repo.voiceToTextFile(f)
-                        voiceProfile = r.user ?: voiceProfile
-                        result = listOfNotNull(r.transcript, r.translation).filter { it.isNotBlank() }
-                            .distinct().joinToString("\n\n").ifBlank { r.result.orEmpty() }
-                        f.delete()
-                        voiceFile = null
-                    }
                     "image" -> {
                         val uri = imageUri ?: throw IllegalStateException(ru.neriva.app.NERIVAApp.instance.getString(R.string.image_message))
                         val tmp = copyUriToTempFile(context, uri, "tool-image")
@@ -962,10 +949,10 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
         Column(Modifier.padding(padding).fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Mode tabs (mirrors web tool-switch)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("translator" to ru.neriva.app.NERIVAApp.instance.getString(R.string.text_translator), "voice" to ru.neriva.app.NERIVAApp.instance.getString(R.string.voices_today), "image" to ru.neriva.app.NERIVAApp.instance.getString(R.string.photo_translation)).forEach { (m, label) ->
+                listOf("translator" to ru.neriva.app.NERIVAApp.instance.getString(R.string.text_translator), "voice" to ru.neriva.app.NERIVAApp.instance.getString(R.string.voice_to_text), "image" to ru.neriva.app.NERIVAApp.instance.getString(R.string.photo_translation)).forEach { (m, label) ->
                     FilterChip(
                         selected = mode == m,
-                        enabled = !recording && !loading,
+                        enabled = !recording && !loading && !voice.busy,
                         onClick = { mode = m; result = null; error = null },
                         label = { Text(label) },
                         modifier = Modifier.weight(1f),
@@ -991,24 +978,8 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                 }
                 "voice" -> {
                     VoiceAllowance(voiceProfile)
-                    Text(
-                        if (recording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else (voiceFile?.let { stringResource(R.string.speech_ready) } ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.tutor_voice_hint)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        onClick = microphone.toggle,
-                        enabled = recording || (!loading && voiceProfile?.canRecord != false),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-                    ) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Default.Mic,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (recording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice))
+                    VoiceRequestControls(voice, microphone, voiceProfile?.canRecord != false) {
+                        voice.launchRequest { voice.convert(repo::voiceToTextFile) }
                     }
                 }
                 "image" -> {
@@ -1042,11 +1013,10 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
                 }
             }
 
-            Button(
+            if (mode != "voice") Button(
                 onClick = { submit() },
                 enabled = when (mode) {
                     "translator" -> !loading && input.isNotBlank()
-                    "voice" -> !loading && !recording && voiceFile != null && voiceProfile?.canRecord != false
                     else -> !loading && imageUri != null
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -1056,7 +1026,8 @@ fun ToolsScreen(navController: androidx.navigation.NavHostController) {
             }
 
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            result?.let {
+            val displayed = if (mode == "voice") voice.output.takeIf { !recording && voice.clip == null } else result
+            displayed?.let {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.result), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

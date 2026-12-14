@@ -27,7 +27,8 @@ class ReviewRequestsTest {
         val response = when (request.url.encodedPath) {
             "/api/practice/text-questions" -> """{"scenario":"Meet a friend","questions":["When?","Where?"],"words":[]}"""
             "/api/lesson/answer" -> """{"feedback":"Good","transcript":"Hello","from_voice":true,"correction_audio_text":"Read this"}"""
-            "/api/practice" -> """{"reply":"Checked"}"""
+            "/api/practice" -> """{"reply":"Checked","transcript":"Hi"}"""
+            "/api/tools/voice-text" -> """{"transcript":"Hi","translation":"Привет"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
             "/api/android/lesson-events", "/api/android/travel-events" -> """{"stored":true}"""
@@ -80,6 +81,27 @@ class ReviewRequestsTest {
             """POST /api/practice/text-questions {"text":"At nine."}""",
             """POST /api/practice {"text":"At the station","session_id":null,"action":null}""",
         ), requests)
+    }
+
+    @Test fun voicePracticeAndToolSendOnlyTheRecording() = runBlocking {
+        val file = java.io.File.createTempFile("private", ".wav")
+        try {
+            file.writeText("RIFFdata")
+            val chat = ru.neriva.app.data.repo.PracticeRepository(api).sendVoice(file)
+            val tool = ru.neriva.app.data.repo.ToolsRepository(api).voiceToTextFile(file)
+            assertEquals("Hi", chat.transcript)
+            assertEquals("Привет", tool.translation)
+            assertEquals(2, requests.size)
+            check(requests.first().startsWith("POST /api/practice "))
+            check(requests.last().startsWith("POST /api/tools/voice-text "))
+            for (request in requests) {
+                check(request.contains("name=\"voice\"") && request.contains("audio/wav"))
+                check(request.contains("RIFFdata") && !request.contains(file.name))
+                check(!request.contains("name=\"text\""))
+            }
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun voiceToolShowsTranscriptAndTranslation() {

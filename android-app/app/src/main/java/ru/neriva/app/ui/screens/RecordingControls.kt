@@ -110,3 +110,28 @@ internal fun RecordingControls(
         }))
     }
 }
+
+@Composable
+internal fun VoiceRequestControls(
+    state: VoiceRequestState,
+    mic: Microphone,
+    allowed: Boolean,
+    submit: () -> Unit,
+) {
+    RecordingControls(state, mic, state.busy, allowed)
+    state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+    if (state.clip != null && !mic.recording) {
+        Button(
+            enabled = allowed && !state.busy,
+            onClick = submit,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        ) {
+            if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Text(stringResource(if (state.error == R.string.speech_upload_failed)
+                R.string.speech_resend else R.string.voice_send_recording))
+        }
+        TextButton(enabled = !state.busy, onClick = { state.replaceClip(null) }) {
+            Text(stringResource(R.string.speech_discard))
+        }
+    }
+}

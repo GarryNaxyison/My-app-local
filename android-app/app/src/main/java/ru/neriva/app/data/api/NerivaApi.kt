@@ -396,6 +396,7 @@ data class LessonResponse(
 
 @kotlinx.serialization.Serializable
 data class PracticeMessage(
+    val transcript: String? = null,
     val user: SpeechProfile? = null,
     @kotlinx.serialization.SerialName("reply") val message: String? = null,
     val correction: String? = null,

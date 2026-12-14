@@ -1,6 +1,5 @@
 package ru.neriva.app.ui.screens
 
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.neriva.app.ui.nav.Screen
 import ru.neriva.app.R
@@ -22,49 +21,30 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.audio.AudioPlayer
 import ru.neriva.app.ui.components.rememberMicrophone
 import ru.neriva.app.data.repo.PracticeRepository
-
-internal class PracticeChatState : ViewModel() {
-    val input = mutableStateOf("")
-    val messages = mutableStateOf(listOf<Pair<String, String>>())
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PracticeScreen(navController: androidx.navigation.NavHostController) {
     val app = NERIVAApp.instance
     val repo = remember { PracticeRepository(app.apiClient) }
-    val scope = rememberCoroutineScope()
     val chat: PracticeChatState = viewModel()
     var input by chat.input
-    var messages by chat.messages
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    var voiceProfile by rememberVoiceProfile()
-    val microphone = rememberMicrophone({ error = app.getString(it) }) { file ->
-        messages = messages + ("user" to app.getString(R.string.voice_message))
-        scope.launch {
-            loading = true
-            error = null
-            try {
-                val resp = repo.sendVoice(file)
-                voiceProfile = resp.user ?: voiceProfile
-                messages = messages + ("ai" to (resp.message ?: "…"))
-                resp.audioUrl?.let { AudioPlayer.playUrl(it) }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                error = app.getString(R.string.request_failed)
-            } finally {
-                file.delete()
-                loading = false
-            }
-        }
+    val messages by chat.messages
+    val loading = chat.busy
+    val initialProfile by rememberVoiceProfile()
+    val voiceProfile = chat.profile ?: initialProfile
+    val microphone = rememberMicrophone({ chat.error = it }, chat::replaceClip)
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(chat.replyAudio) {
+        val url = chat.replyAudio ?: return@LaunchedEffect
+        AudioPlayer.playUrl(url)
+        chat.replyAudio = null
     }
     val isRecording = microphone.recording
     val listState = rememberLazyListState()
@@ -111,46 +91,51 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
                         }
                     }
                 }
-                if (loading) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator(modifier = Modifier.size(24.dp)) } }
-                error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+                if (loading && chat.clip == null) item { Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator(modifier = Modifier.size(24.dp)) } }
             }
-            VoiceAllowance(voiceProfile)
-            Row(
-                modifier = Modifier.fillMaxWidth().imePadding().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = input, onValueChange = { input = it },
-                    label = { Text(stringResource(R.string.input)) },
-                    modifier = Modifier.weight(1f),
-                    maxLines = 4
-                )
-                Spacer(Modifier.width(8.dp))
-                FilledIconButton(
-                    enabled = isRecording || (!loading && voiceProfile?.canRecord != false),
-                    onClick = microphone.toggle,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    )
-                ) { Icon(Icons.Default.Mic, if (isRecording) ru.neriva.app.NERIVAApp.instance.getString(R.string.stop_recording) else ru.neriva.app.NERIVAApp.instance.getString(R.string.record_voice)) }
-                Spacer(Modifier.width(8.dp))
-                FilledIconButton(
-                    enabled = input.isNotBlank() && !loading && !isRecording,
-                    onClick = {
-                        if (input.isNotBlank() && !loading) {
-                            val msg = input; input = ""
-                            messages = messages + ("user" to msg)
-                            scope.launch {
-                                loading = true; error = null
-                                try {
-                                    val resp = repo.send(message = msg)
-                                    messages = messages + ("ai" to (resp.message ?: "..."))
-                                } catch (e: Exception) { error = e.message }
-                                finally { loading = false }
-                            }
+            if (chat.clip != null || isRecording) {
+                Column(
+                    Modifier.fillMaxWidth().weight(2f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VoiceAllowance(voiceProfile)
+                    VoiceRequestControls(chat, microphone, voiceProfile?.canRecord != false) {
+                        chat.launchRequest {
+                            chat.sendRecording(app.getString(R.string.voice_message)) { repo.sendVoice(it) }
                         }
                     }
-                ) { Icon(Icons.AutoMirrored.Filled.Send, ru.neriva.app.NERIVAApp.instance.getString(R.string.send)) }
+                }
+            } else {
+                VoiceAllowance(voiceProfile)
+                chat.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                Row(
+                    modifier = Modifier.fillMaxWidth().imePadding().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = input, onValueChange = { input = it },
+                        label = { Text(stringResource(R.string.input)) },
+                        modifier = Modifier.weight(1f),
+                        maxLines = 4,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FilledIconButton(
+                        enabled = !loading && voiceProfile?.canRecord != false,
+                        onClick = {
+                            focus.clearFocus()
+                            chat.replyAudio = null
+                            AudioPlayer.get().stop()
+                            microphone.toggle()
+                        },
+                    ) {
+                        Icon(Icons.Default.Mic, stringResource(R.string.record_voice))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledIconButton(
+                        enabled = input.isNotBlank() && !loading,
+                        onClick = { chat.launchRequest { chat.sendText { repo.send(message = it) } } },
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.send)) }
+                }
             }
         }
     }
