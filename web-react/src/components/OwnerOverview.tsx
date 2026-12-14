@@ -10,6 +10,7 @@ type Day = {
 
 type TransferGroup = {
   variant: "control" | "offer";
+  shown?: number; clicked?: number; after_click?: number;
   learners: number; purchasers: number; day_seven_returns: number;
   free_started: number; free_completed: number;
   voice_calls: number; voice_priced: number; voice_credits: number;
@@ -61,6 +62,11 @@ function TransferReport({ groups, enabled }: { groups: TransferGroup[]; enabled:
           {group?.learners ? <dl className="owner-finance">
             <div><dt>Участники</dt><dd>{number.format(group.learners)}</dd></div>
             <div><dt>Купили подписку</dt><dd>{rate(group.purchasers, group.learners)}</dd></div>
+            {variant === "offer" && group.shown != null && group.clicked != null && group.after_click != null && <>
+              <div><dt>Кнопка попала на экран</dt><dd>{rate(group.shown, group.learners)}</dd></div>
+              <div><dt>Нажали на кнопку</dt><dd>{rate(group.clicked, group.shown)}</dd></div>
+              <div><dt>Купили после нажатия</dt><dd>{rate(group.after_click, group.clicked)}</dd></div>
+            </>}
             <div><dt>Завершили бесплатный урок среди начавших</dt><dd>{rate(group.free_completed, group.free_started)}</dd></div>
             <div><dt>Вернулись на 7-й день</dt><dd>{rate(group.day_seven_returns, group.learners)}</dd></div>
             <div><dt>Известные расходы на голос</dt><dd>{group.voice_priced ? number.format(group.voice_credits) + " кр." : "Нет данных"}</dd></div>
@@ -69,7 +75,7 @@ function TransferReport({ groups, enabled }: { groups: TransferGroup[]; enabled:
         </section>;
       })}
     </div>
-    <p>Распределение по группам не подтверждает просмотр предложения. Одна голосовая проверка может включать несколько запросов AI.</p>
+    <p>Показ учитываем, когда видна хотя бы половина кнопки или пользователь нажал её. Покупка после нажатия не доказывает, что на неё повлияло предложение. Одна голосовая проверка может включать несколько запросов AI.</p>
   </section>;
 }
 

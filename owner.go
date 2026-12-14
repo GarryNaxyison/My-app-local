@@ -80,6 +80,9 @@ type ownerRetention struct {
 var transferReportSQL string
 
 type ownerTransfer struct {
+	Shown      int     `json:"shown"`
+	Clicked    int     `json:"clicked"`
+	AfterClick int     `json:"after_click"`
 	Variant    string  `json:"variant"`
 	Learners   int     `json:"learners"`
 	Purchasers int     `json:"purchasers"`
@@ -187,7 +190,7 @@ func (s *sqliteStore) ownerReport(ctx context.Context, start, end string, now ti
 	report.Transfer = []ownerTransfer{}
 	for groups.Next() {
 		var g ownerTransfer
-		if err := groups.Scan(&g.Variant, &g.Learners, &g.Purchasers, &g.Returns, &g.Retries, &g.Started, &g.Completed, &g.Calls, &g.Priced, &g.Credits); err != nil {
+		if err := groups.Scan(&g.Variant, &g.Learners, &g.Purchasers, &g.Returns, &g.Retries, &g.Started, &g.Completed, &g.Calls, &g.Priced, &g.Credits, &g.Shown, &g.Clicked, &g.AfterClick); err != nil {
 			return report, err
 		}
 		g.Variant = strings.TrimPrefix(g.Variant, "premium_transfer_")

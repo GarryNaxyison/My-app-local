@@ -155,3 +155,58 @@ func TestTransferVoiceUsageIncludesPricedUnusableAudioResponse(t *testing.T) {
 		t.Fatalf("cost=%v err=%v", credits, err)
 	}
 }
+
+func TestPremiumTransferOfferEvents(t *testing.T) {
+	api, s, cookie := newTestWebAPI(t)
+	send := func(stage string, stored bool) {
+		t.Helper()
+		status, data := requestJSONRaw(t, api, cookie, "POST", "/api/learning-events", map[string]any{"id": "11111111-1111-1111-1111-111111111111", "stage": stage})
+		if status != 200 || data["stored"] != stored {
+			t.Fatalf("stage=%s status=%d response=%v", stage, status, data)
+		}
+	}
+	const shown = "premium_transfer_shown"
+	const clicked = "premium_transfer_clicked"
+	api.cfg.PremiumTransferExperiment = true
+	send(shown, false)
+	start := time.Now().UTC().Add(-time.Hour)
+	if _, err := s.db.Exec("INSERT INTO learning_events(telegram_id,event_id,stage,format,elapsed_ms,created_at) VALUES(-42,'premium-transfer-v1','premium_transfer_control','',0,?)", formatDBTime(start)); err != nil {
+		t.Fatal(err)
+	}
+	send(clicked, false)
+	if _, err := s.db.Exec("UPDATE learning_events SET stage='premium_transfer_offer' WHERE event_id='premium-transfer-v1'"); err != nil {
+		t.Fatal(err)
+	}
+	api.cfg.PremiumTransferExperiment = false
+	send(shown, false)
+	api.cfg.PremiumTransferExperiment = true
+	setStart := func(t0 time.Time) {
+		t.Helper()
+		if _, err := s.db.Exec("UPDATE learning_events SET created_at=? WHERE event_id='premium-transfer-v1'", formatDBTime(t0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setStart(start.Add(-7 * 24 * time.Hour))
+	send(shown, false)
+	setStart(start)
+	if _, err := s.db.Exec("UPDATE users SET plan='premium',premium_until=? WHERE telegram_id=-42", formatDBTime(time.Now().Add(time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	send(shown, false)
+	if _, err := s.db.Exec("UPDATE users SET plan='free',premium_until='' WHERE telegram_id=-42"); err != nil {
+		t.Fatal(err)
+	}
+	send(shown, true)
+	send(shown, false)
+	send(clicked, true)
+	send(clicked, false)
+	recordPremiumTransferPurchase(context.Background(), s, -42, start.Add(2*time.Hour))
+	report, err := s.ownerReport(context.Background(), "2026-01-01", "2026-01-08", start.Add(8*24*time.Hour))
+	if err != nil || len(report.Transfer) != 1 {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+	g := report.Transfer[0]
+	if g.Shown != 1 || g.Clicked != 1 || g.AfterClick != 1 {
+		t.Fatalf("unexpected group: %+v", g)
+	}
+}

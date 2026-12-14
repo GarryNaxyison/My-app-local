@@ -1272,6 +1272,13 @@ for (const variant of ["legacy", "control", "offer"] as const) test(`Today opens
   }
   const review = { ...todayReviewItem, id: "mistake:review", source: "mistake", title: "I go yesterday" };
   let reviewID = "";
+  const signals: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/api/learning-events")) {
+      const stage = request.postDataJSON()?.stage;
+      if (stage?.startsWith("premium_transfer_")) signals.push(stage);
+    }
+  });
   let transferSaves = 0;
   await page.route("**/api/mistakes/transfer", (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { completed: 1 } });
@@ -1308,6 +1315,10 @@ for (const variant of ["legacy", "control", "offer"] as const) test(`Today opens
   await transferAnswer.fill("Yesterday, I walked to the station.");
   await transferAnswer.press("Enter");
   await expect(transfer.getByRole("status")).toContainText(/Верно|Correct/);
+  expect(signals).toEqual([]);
+  const spacer = variant === "offer"
+    ? await page.addStyleTag({ content: ".mistake-transfer__premium { margin-top: 200vh !important; }" })
+    : null;
   await transfer.getByRole("button", { name: /Повторить сохранение|Retry saving/ }).click();
   await expect(transfer.getByRole("status")).toContainText(/Результат сохранён|Result saved/);
   expect(transferSaves).toBe(2);
@@ -1315,13 +1326,23 @@ for (const variant of ["legacy", "control", "offer"] as const) test(`Today opens
   if (variant === "control") {
     await expect(premiumOffer).toHaveCount(0);
   } else {
+    if (spacer) {
+      await expect(premiumOffer).not.toBeInViewport();
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(signals).toEqual([]);
+      await spacer.evaluate(el => el.remove());
+    }
+    await premiumOffer.scrollIntoViewIfNeeded();
+    if (variant === "offer") await expect.poll(() => signals).toEqual(["premium_transfer_shown"]);
     await premiumOffer.click();
+    if (variant === "offer") await expect.poll(() => signals).toContain("premium_transfer_clicked");
     await expect(page.locator(".context-display--premium")).toBeVisible();
     await page.goBack();
   }
   await expect(transfer.getByRole("status")).toContainText(/Результат сохранён|Result saved/);
   await transfer.getByRole("button", { name: /К списку ошибок|Back to mistakes/ }).click();
   await expect(transfer).toHaveCount(0);
+  if (variant !== "offer") expect(signals).toEqual([]);
   await page.goto("/app/?view=progress");
   await expect(page.locator(".weekly-transfer-example")).toContainText("Yesterday, I walked to the station.");
 });
@@ -2757,7 +2778,7 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
       tracking_since: "2026-12-01T11:00:00Z",
       retention: { d1: 1, d1_base: 4, d7: 0, d7_base: 0 },
       premium_transfer_enabled: false,
-      premium_transfer: length === 30 ? [] : [{ variant: "offer", learners: 4, purchasers: 1, day_seven_returns: 2,
+      premium_transfer: length === 30 ? [] : [{ variant: "offer", learners: 4, purchasers: 1, shown: 3, clicked: 2, after_click: 1, day_seven_returns: 2,
         free_started: 3, free_completed: 2, voice_calls: 5, voice_priced: 3, voice_credits: 0.125 }],
       days: Array.from({length}, (_, i) => ({
         date: "2026-12-" + String(i+1).padStart(2,"0"), new: i, events: i*4, active: i,
@@ -2777,6 +2798,8 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await expect(panel).toContainText("25");
   await expect(panel).toContainText("Нет данных");
   await expect(panel).toContainText("7 из 14");
+  await expect(panel).toContainText("Купили после нажатия");
+  await expect(panel).toContainText("1 из 2");
   await expect(panel).toContainText("66,7");
   await expect(panel).toContainText("0,125");
   await expect(panel).toContainText("3 из 5");

@@ -8512,6 +8512,7 @@ function MistakesView({ mistakes, loadMistakes, startMistakePractice, submitMist
         reviewId={mistakeTransfer.reviewId}
         savedAnswer={mistakeTransfer.savedAnswer}
         onSaved={(answer) => saveMistakeTransferAnswer?.(mistakeTransfer.reviewId, answer)}
+        trackOffer={!user.premium && user.premium_transfer_variant === "offer"}
         onPremium={user.premium || user.premium_transfer_variant === "control" ? undefined : openMistakeTransferPremium}
         russian={languageCode(user.interface_language) === "ru"}
         onClose={dismissMistakeTransfer}

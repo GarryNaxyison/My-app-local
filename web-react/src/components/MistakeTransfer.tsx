@@ -1,15 +1,16 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { checkMistakeTransfer, type MistakeTransferTask } from "../lib/mistakeTransfer";
 import { api } from "../lib/api";
 import { recordLearningEvent } from "../lib/learningEvents";
 
-export function MistakeTransfer({ task, reviewId, russian, savedAnswer, onSaved, onPremium, onClose }: {
+export function MistakeTransfer({ task, reviewId, russian, savedAnswer, onSaved, onPremium, trackOffer, onClose }: {
   task: MistakeTransferTask;
   reviewId?: string;
   russian: boolean;
   savedAnswer?: string;
   onSaved?: (answer: string) => void;
+  trackOffer?: boolean;
   onPremium?: () => void;
   onClose: () => void;
 }) {
@@ -19,6 +20,29 @@ export function MistakeTransfer({ task, reviewId, russian, savedAnswer, onSaved,
   const [result, setResult] = useState<"retry" | "correct" | null>(savedAnswer ? "correct" : null);
   const [saveState, setSaveState] = useState<"saving" | "saved" | "error" | null>(savedAnswer ? "saved" : null);
   const saving = useRef(false);
+  const offerButton = useRef<HTMLButtonElement>(null);
+  const observeOffer = trackOffer && saveState === "saved" && Boolean(onPremium);
+
+  useEffect(() => {
+    const button = offerButton.current;
+    if (!observeOffer || !button || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(entries => {
+      if (document.visibilityState !== "visible" || !entries.some(entry => entry.intersectionRatio >= 0.5)) return;
+      recordLearningEvent("premium_transfer_shown");
+      stop();
+    }, { threshold: 0.5 });
+    function watch() {
+      observer.disconnect();
+      if (document.visibilityState === "visible" && button) observer.observe(button);
+    }
+    function stop() {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", watch);
+    }
+    document.addEventListener("visibilitychange", watch);
+    watch();
+    return stop;
+  }, [observeOffer]);
 
   async function saveProgress() {
     if (!reviewId || saving.current) return;
@@ -67,7 +91,10 @@ export function MistakeTransfer({ task, reviewId, russian, savedAnswer, onSaved,
       {saveState === "saved" && onPremium && (
         <div className="mistake-transfer__premium">
           <p>{russian ? "С Premium можно тренировать произношение и проверять голосовые записи." : "With Premium you can practise pronunciation and get feedback on your recordings."}</p>
-          <Button type="button" variant="outline" onClick={onPremium}>{russian ? "Посмотреть Premium" : "Explore Premium"}</Button>
+          <Button ref={offerButton} type="button" variant="outline" onClick={() => {
+            if (trackOffer) recordLearningEvent("premium_transfer_clicked");
+            onPremium();
+          }}>{russian ? "Посмотреть Premium" : "Explore Premium"}</Button>
         </div>
       )}
       <details>

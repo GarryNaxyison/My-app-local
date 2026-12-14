@@ -21,6 +21,7 @@ def report(db, as_of):
         (as_of.isoformat(),),
     )
     result = {variant: {
+        "shown": 0, "clicked": 0, "after_click": 0,
         "learners": 0, "purchasers": 0, "day_seven_returns": 0, "recorded_voice_retries": 0,
         "free_started": 0, "free_completed": 0, "free_completion_rate": None,
         "voice_calls": 0, "voice_priced": 0, "voice_credits": None,

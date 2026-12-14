@@ -36,6 +36,7 @@ class PremiumTransferReportTest(unittest.TestCase):
             self.assertEqual(current["control"]["voice_credits"], 0.25)
             self.assertIsNone(current["offer"]["voice_credits"])
         self.assertEqual(result["control"], {
+            "shown": 0, "clicked": 0, "after_click": 0,
             "learners": 1, "purchasers": 1, "day_seven_returns": 1,
             "free_started": 0, "free_completed": 0, "free_completion_rate": None,
             "voice_calls": 0, "voice_priced": 0, "voice_credits": None,
@@ -44,3 +45,20 @@ class PremiumTransferReportTest(unittest.TestCase):
         self.assertEqual(result["offer"]["learners"], 1)
         self.assertEqual(result["offer"]["purchase_rate"], 0)
         self.assertEqual(result["offer"]["day_seven_return_rate"], 0)
+
+    def test_click_counts_as_exposure_and_only_later_payments_count(self):
+        start = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE learning_events (telegram_id, event_id, stage, format, created_at)")
+            for user, stage, day in (
+                (1, "purchased", 1), (1, "clicked", 2),
+                (2, "shown", 1), (2, "clicked", 2), (2, "purchased", 3),
+                (3, "shown", 6), (3, "clicked", 7), (4, "shown", 7),
+            ):
+                db.execute("INSERT INTO learning_events VALUES (?, ?, ?, '', ?)",
+                           (user, stage, "premium_transfer_" + stage, (start + timedelta(days=day)).isoformat()))
+            for user in range(1, 5):
+                db.execute("INSERT INTO learning_events VALUES (?, 'premium-transfer-v1', 'premium_transfer_offer', '', ?)",
+                           (user, start.isoformat()))
+            group = report(db, start + timedelta(days=8))["offer"]
+            self.assertEqual((group["shown"], group["clicked"], group["after_click"]), (3, 2, 1))
