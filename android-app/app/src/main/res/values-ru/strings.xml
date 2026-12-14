@@ -969,4 +969,12 @@
     <string name="study_source">Сохранённые карточки, фразы и до 100 слов из словаря с переводом</string>
     <string name="study_none">Пока нет карточек с ответами</string>
     <string name="study_error">Не удалось сохранить изменения. Попробуйте ещё раз.</string>
+    <string name="lesson_use_voice">Ответить голосом</string>
+    <string name="lesson_use_text">Ответить текстом</string>
+    <string name="lesson_discard">Удалить запись и вернуться к тексту</string>
+    <string name="lesson_record">Начать запись</string>
+    <string name="lesson_rerecord">Записать заново</string>
+    <string name="lesson_stop">Остановить запись</string>
+    <string name="lesson_send_audio">Отправить запись на проверку</string>
+    <string name="lesson_checking">Проверяем ответ…</string>
 </resources>

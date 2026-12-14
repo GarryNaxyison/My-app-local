@@ -138,6 +138,11 @@ class PracticeRepository(private val api: NerivaApi) {
     }
 
     suspend fun startLesson() = api.lessonStart()
+    suspend fun answerLesson(recording: java.io.File) = api.lessonVoice(
+        okhttp3.MultipartBody.Part.createFormData(
+            "voice", "lesson.wav", recording.asRequestBody("audio/wav".toMediaTypeOrNull()),
+        ),
+    )
     suspend fun answerLesson(answer: String) = api.lessonAnswer(LessonAnswerRequest(answer))
 }
 

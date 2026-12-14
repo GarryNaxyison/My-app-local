@@ -68,7 +68,9 @@ private fun LoadingBox() {
 fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val app = NERIVAApp.instance
     val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
-    val scope = rememberCoroutineScope()
+    val submission: LessonSubmission = androidx.lifecycle.viewmodel.compose.viewModel()
+    var voiceMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var spoken by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val lessonId = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
     var lessonOwner by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -105,6 +107,17 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
         }
     }
 
+    LaunchedEffect(submission.result) {
+        val result = submission.result ?: return@LaunchedEffect
+        if (feedback != null) return@LaunchedEffect
+        feedback = result.feedback
+        if (submission.fromVoice) spoken = result.transcript.orEmpty()
+        lessonOwner?.let { owner ->
+            runCatching { app.study.update(owner) { it.finishLesson(lessonId, feedback, submission.fromVoice) } }
+                .onSuccess { app.syncStudyEvents() }
+        }
+    }
+
     ScreenScaffold(stringResource(R.string.new_lesson), navController) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -127,38 +140,71 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                 if (task == null) OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
             }
             if (task != null && feedback == null) {
-                OutlinedTextField(
-                    value = answer, onValueChange = { answer = it }, enabled = !loading,
-                    label = { Text(stringResource(R.string.lesson_answer)) },
-                    modifier = Modifier.fillMaxWidth(), minLines = 3,
+                val busy = submission.busy || submission.result != null
+                val profile by key(submission.error) { rememberVoiceProfile(voiceMode && !busy) }
+                val mic = ru.neriva.app.ui.components.rememberMicrophone(
+                    onError = { submission.error = it },
+                    onRecorded = submission::replaceClip,
                 )
+                val allowed = profile?.canRecord != false
+                if (voiceMode) {
+                    if (!busy) VoiceAllowance(profile)
+                    if (submission.clip != null) Text(stringResource(R.string.speech_ready))
+                    OutlinedButton(
+                        enabled = !busy && (allowed || mic.recording),
+                        onClick = mic.toggle,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) {
+                        Text(stringResource(when {
+                            mic.recording -> R.string.lesson_stop
+                            submission.clip != null -> R.string.lesson_rerecord
+                            else -> R.string.lesson_record
+                        }))
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = answer, onValueChange = { answer = it }, enabled = !busy,
+                        label = { Text(stringResource(R.string.lesson_answer)) },
+                        modifier = Modifier.fillMaxWidth(), minLines = 3,
+                    )
+                }
+                submission.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Button(
                     onClick = {
-                        loading = true
-                        failed = false
-                        scope.launch {
-                            try {
-                                val result = repo.answerLesson(answer.trim())
-                                feedback = requireNotNull(result.feedback?.takeIf { it.isNotBlank() })
-                                lessonOwner?.let { owner ->
-                                    runCatching { app.study.update(owner) { it.finishLesson(lessonId, feedback) } }
-                                        .onSuccess { app.syncStudyEvents() }
-                                }
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                failed = true
-                            } finally {
-                                loading = false
-                            }
+                        val text = answer.trim()
+                        submission.submit { file ->
+                            if (file != null) repo.answerLesson(file) else repo.answerLesson(text)
                         }
                     },
-                    enabled = !loading && answer.isNotBlank(),
+                    enabled = !busy && !mic.recording && (if (voiceMode) allowed && submission.clip != null else answer.isNotBlank()),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) { Text(stringResource(R.string.send)) }
+                ) {
+                    Text(stringResource(when {
+                        busy -> R.string.lesson_checking
+                        voiceMode -> R.string.lesson_send_audio
+                        else -> R.string.send
+                    }))
+                }
+                TextButton(
+                    enabled = !busy && !mic.recording,
+                    onClick = {
+                        submission.replaceClip(null)
+                        voiceMode = !voiceMode
+                    },
+                ) {
+                    Text(stringResource(when {
+                        !voiceMode -> R.string.lesson_use_voice
+                        submission.clip != null -> R.string.lesson_discard
+                        else -> R.string.lesson_use_text
+                    }))
+                }
             }
             feedback?.let {
-                Text(answer, style = MaterialTheme.typography.bodyLarge)
+                if (spoken == null) Text(answer, style = MaterialTheme.typography.bodyLarge)
+                else spoken?.takeIf(String::isNotBlank)?.let { transcript ->
+                    Text(stringResource(R.string.speech_heard, transcript), style = MaterialTheme.typography.bodyLarge)
+                }
                 Text(stringResource(R.string.lesson_feedback), style = MaterialTheme.typography.titleLarge)
                 Text(it)
                 Button(

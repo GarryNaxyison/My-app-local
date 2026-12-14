@@ -80,6 +80,10 @@ interface NerivaApi {
     @POST("api/lesson/start")
     suspend fun lessonStart(): LessonResponse
 
+    @Multipart
+    @POST("api/lesson/answer")
+    suspend fun lessonVoice(@Part voice: MultipartBody.Part): LessonResponse
+
     @POST("api/lesson/answer")
     suspend fun lessonAnswer(@Body body: LessonAnswerRequest): LessonResponse
 
@@ -379,6 +383,8 @@ data class LessonAnswerRequest(val text: String)
 
 @kotlinx.serialization.Serializable
 data class LessonResponse(
+    @kotlinx.serialization.SerialName("from_voice") val fromVoice: Boolean = false,
+    val transcript: String? = null,
     val lesson: String? = null,
     val feedback: String? = null,
     val instruction: String? = null,

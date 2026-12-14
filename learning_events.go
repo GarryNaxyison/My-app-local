@@ -75,7 +75,7 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 		var valid bool
 		if r.URL.Path == "/api/android/lesson-events" {
 			start := input.Stage == "lesson_started" && input.Format == ""
-			checked := input.Stage == "answer_checked" && input.Format == "text"
+			checked := input.Stage == "answer_checked" && (input.Format == "text" || input.Format == "voice")
 			valid = input.AttemptID != "" && (start || checked)
 		} else {
 			trip := strings.HasPrefix(input.Stage, "travel_") && input.Format == ""

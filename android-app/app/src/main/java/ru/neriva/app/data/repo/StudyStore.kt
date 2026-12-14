@@ -89,9 +89,9 @@ internal data class StudyState(
         return copy(activeLessonId = id, events = events + start)
     }
 
-    fun finishLesson(id: String, feedback: String?): StudyState {
+    fun finishLesson(id: String, feedback: String?, voice: Boolean = false): StudyState {
         if (id.isBlank() || activeLessonId != id || feedback.isNullOrBlank()) return this
-        val checked = StudyEvent(UUID.randomUUID().toString(), id, "answer_checked", format = "text")
+        val checked = StudyEvent(UUID.randomUUID().toString(), id, "answer_checked", format = if (voice) "voice" else "text")
         return copy(activeLessonId = "", events = events + checked)
     }
 

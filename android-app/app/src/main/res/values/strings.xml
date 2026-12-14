@@ -972,4 +972,12 @@
     <string name="study_source">Saved cards, phrases and up to 100 vocabulary entries with translations</string>
     <string name="study_none">No cards with answers yet</string>
     <string name="study_error">Could not save the changes. Try again.</string>
+    <string name="lesson_use_voice">Answer by voice</string>
+    <string name="lesson_use_text">Type an answer</string>
+    <string name="lesson_discard">Delete recording and return to text</string>
+    <string name="lesson_record">Start recording</string>
+    <string name="lesson_rerecord">Record again</string>
+    <string name="lesson_stop">Stop recording</string>
+    <string name="lesson_send_audio">Send recording for review</string>
+    <string name="lesson_checking">Checking your answer…</string>
 </resources>

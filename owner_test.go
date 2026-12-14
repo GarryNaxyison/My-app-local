@@ -149,6 +149,8 @@ func TestOwnerAndroidLessons(t *testing.T) {
 	send(7, "answer_checked", a, "text", "tester", 200)
 	send(7, "answer_checked", a, "text", "tester", 200)
 	check(1)
+	send(8, "answer_checked", a, "voice", "tester", 200)
+	check(1)
 }
 
 func TestOwnerAndroidCatalog(t *testing.T) {

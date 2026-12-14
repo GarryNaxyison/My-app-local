@@ -765,6 +765,42 @@ func openRouterPayloadIsVocabularyTranslation(payload map[string]any) bool {
 	return false
 }
 
+func TestWebLessonVoiceRequiresPremiumWithoutConsumingTask(t *testing.T) {
+	api, store, cookie := newTestWebAPI(t)
+	api.bot.cfg.OpenRouterSTTModel = "test"
+	api.bot.openrouter = newOpenRouterClient("", "test", "http://localhost", "test", &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected transcription request")
+		return nil, nil
+	})})
+	if err := store.saveLesson(-42, "Active task"); err != nil {
+		t.Fatal(err)
+	}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("voice", "lesson.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write([]byte("RIFFdata")); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/lesson/answer", &body)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	req.AddCookie(cookie)
+	res := httptest.NewRecorder()
+	api.handleLessonAnswer(res, req)
+	if res.Code != http.StatusPaymentRequired {
+		t.Fatalf("status %d", res.Code)
+	}
+	user, err := store.getOrCreateUser(-42, "tester")
+	if err != nil || user.LastLessonPrompt != "Active task" || user.VoiceToday != 0 {
+		t.Fatal("rejected recording consumed lesson or voice budget", err)
+	}
+}
+
 func TestWebLessonAnswerCompletesActiveLessonAndRejectsReplay(t *testing.T) {
 	api, store, cookie := newTestWebAPI(t)
 	responses := []string{

@@ -26,6 +26,7 @@ class ReviewRequestsTest {
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
         val response = when (request.url.encodedPath) {
             "/api/practice/text-questions" -> """{"scenario":"Meet a friend","questions":["When?","Where?"],"words":[]}"""
+            "/api/lesson/answer" -> """{"feedback":"Good","transcript":"Hello","from_voice":true}"""
             "/api/practice" -> """{"reply":"Checked"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
@@ -100,6 +101,25 @@ class ReviewRequestsTest {
             """POST /api/shadowing/start {"previous":"Last phrase"}""",
             """POST /api/tools/translator-speech {"text":"this","target_language":"en"}""",
         ), requests)
+    }
+
+    @Test fun lessonRecordingDoesNotUploadTextOrLocalFileName() = runBlocking {
+        val file = java.io.File.createTempFile("private", ".wav")
+        try {
+            file.writeText("RIFFdata")
+            val repo = ru.neriva.app.data.repo.PracticeRepository(api)
+            val result = repo.answerLesson(file)
+            assertEquals("Hello", result.transcript)
+            assertEquals("Good", result.feedback)
+            val body = requests.single()
+            check(body.startsWith("POST /api/lesson/answer "))
+            check(body.contains("name=\"voice\"") && body.contains("audio/wav") && body.contains("RIFFdata"))
+            check(!body.contains(file.name) && !body.contains("name=\"text\""))
+            repo.answerLesson("Hi")
+            assertEquals("""POST /api/lesson/answer {"text":"Hi"}""", requests.last())
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun voiceRequestsIncludeTargetAndBinaryAudio() = runBlocking {
