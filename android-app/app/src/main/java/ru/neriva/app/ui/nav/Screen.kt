@@ -10,6 +10,7 @@ sealed class Screen(val route: String, @StringRes val titleRes: Int, val viewId:
     data object Tutor : Screen("tutor", R.string.ai_tutor)
     data object Lesson : Screen("lesson", R.string.new_lesson)
     data object Practice : Screen("practice", R.string.practice)
+    data object TextPractice : Screen("text-practice", R.string.reading_title)
     data object Roleplay : Screen("roleplay", R.string.roleplay)
     data object Shadowing : Screen("shadowing", R.string.shadowing)
     data object Pronunciation : Screen("pronunciation", R.string.pronunciation)

@@ -81,6 +81,9 @@ fun NavHost(onThemeChange: (ru.neriva.app.ThemeManager.ThemeMode) -> Unit = {}, 
         composable(Screen.Tutor.route) { MainScaffold(navController, Screen.Tutor.route) { TutorScreen(navController, sessionState.session?.user?.learningFocus.orEmpty()) } }
         composable(Screen.Lesson.route) { MainScaffold(navController, Screen.Lesson.route) { LessonScreen(navController) } }
         composable(Screen.Practice.route) { MainScaffold(navController, Screen.Practice.route) { PracticeScreen(navController) } }
+        composable(Screen.TextPractice.route) {
+            MainScaffold(navController, Screen.Practice.route) { TextPracticeScreen(navController) }
+        }
         composable(Screen.Roleplay.route) { MainScaffold(navController, Screen.Roleplay.route) { RoleplayScenariosScreen(navController) } }
         composable("roleplay/{scenarioId}") { entry ->
             MainScaffold(navController, Screen.Roleplay.route) {

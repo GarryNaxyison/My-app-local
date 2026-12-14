@@ -13,10 +13,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.neriva.app.R
 import ru.neriva.app.data.repo.VocabularyRepository
+import ru.neriva.app.data.model.VocabularyItem
 import ru.neriva.app.data.writeWordCards
 
 @Composable
 internal fun WordCardExport(repo: VocabularyRepository) {
+    WordCardExport {
+        val first = repo.getList(0)
+        val items = first.items.orEmpty().toMutableList()
+        for (page in 1 until (first.totalPages ?: 1)) {
+            items += repo.getList(page).items.orEmpty()
+        }
+        items
+    }
+}
+
+@Composable
+internal fun WordCardExport(loadItems: suspend () -> List<VocabularyItem>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
@@ -30,11 +43,7 @@ internal fun WordCardExport(repo: VocabularyRepository) {
             working = true
             scope.launch {
                 try {
-                    val first = repo.getList(0)
-                    val items = first.items.orEmpty().toMutableList()
-                    for (page in 1 until (first.totalPages ?: 1)) {
-                        items += repo.getList(page).items.orEmpty()
-                    }
+                    val items = loadItems()
                     withContext(Dispatchers.IO) { writeWordCards(context, uri, items, foldLayout) }
                     saved = true
                 } catch (e: CancellationException) {

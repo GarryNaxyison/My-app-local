@@ -78,6 +78,9 @@ interface NerivaApi {
     suspend fun lessonAnswer(@Body body: LessonAnswerRequest): LessonResponse
 
     // Practice
+    @POST("api/practice/text-questions")
+    suspend fun preparePassage(@Body body: PassageRequest): PassageResponse
+
     @POST("api/practice")
     suspend fun practice(@Body body: PracticeRequest): PracticeMessage
 

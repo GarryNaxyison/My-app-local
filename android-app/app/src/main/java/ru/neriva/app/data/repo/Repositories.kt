@@ -107,6 +107,8 @@ class VocabularyRepository(private val api: NerivaApi) {
 }
 
 class PracticeRepository(private val api: NerivaApi) {
+    suspend fun preparePassage(text: String) = api.preparePassage(PassageRequest(text.trim()))
+
     suspend fun send(message: String? = null, sessionId: String? = null, action: String? = null) =
         api.practice(PracticeRequest(message, sessionId, action))
 

@@ -936,4 +936,19 @@
     <string name="plan_excluded">Not included</string>
     <string name="plan_price_unknown">Price unavailable</string>
     <string name="tutor_send_again">Your answer was not checked. Please send it again.</string>
+    <string name="reading_title">Practise with your own text</string>
+    <string name="reading_source">Paste a short text</string>
+    <string name="reading_prepare">Prepare questions</string>
+    <string name="reading_choose">Choose a task</string>
+    <string name="reading_answer">Your answer</string>
+    <string name="reading_check">Check answer</string>
+    <string name="reading_error">Could not check your answer. Try again.</string>
+    <string name="reading_fallback">Text-specific questions are unavailable. Try a standard question below.</string>
+    <string name="reading_main">Summarise the main idea in one sentence.</string>
+    <string name="reading_detail">Choose a key detail and explain why it matters.</string>
+    <string name="reading_words">Words to print</string>
+    <string name="reading_word">Word or phrase</string>
+    <string name="reading_include">Include card %1$d in PDF</string>
+    <string name="reading_add">Add word</string>
+    <string name="reading_invalid">Check the selected cards for duplicates and empty fields. Words can have up to 80 characters and translations up to 180.</string>
 </resources>

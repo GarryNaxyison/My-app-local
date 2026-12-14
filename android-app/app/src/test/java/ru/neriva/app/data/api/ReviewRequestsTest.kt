@@ -23,6 +23,8 @@ class ReviewRequestsTest {
         request.body?.writeTo(buffer)
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
         val response = when (request.url.encodedPath) {
+            "/api/practice/text-questions" -> """{"scenario":"Meet a friend","questions":["When?","Where?"],"words":[]}"""
+            "/api/practice" -> """{"reply":"Checked"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
             "/api/progress" -> """{"user":{"xp":127}}"""
@@ -39,6 +41,17 @@ class ReviewRequestsTest {
     private val api = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
         .addConverterFactory(wireJson.asConverterFactory(jsonType))
         .build().create(NerivaApi::class.java)
+
+    @Test fun passageAndAnswerUseSeparateEndpoints() = runBlocking {
+        val repo = ru.neriva.app.data.repo.PracticeRepository(api)
+        val tasks = repo.preparePassage("  At nine.  ")
+        assertEquals("Meet a friend", tasks.scenario)
+        assertEquals("Checked", repo.send("At the station").message)
+        assertEquals(listOf(
+            """POST /api/practice/text-questions {"text":"At nine."}""",
+            """POST /api/practice {"text":"At the station","session_id":null,"action":null}""",
+        ), requests)
+    }
 
     @Test fun voiceToolShowsTranscriptAndTranslation() {
         val response = Json.decodeFromString<VoiceTextResponse>(

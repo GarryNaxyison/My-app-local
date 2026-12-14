@@ -933,4 +933,19 @@
     <string name="plan_excluded">Не входит в тариф</string>
     <string name="plan_price_unknown">Цена недоступна</string>
     <string name="tutor_send_again">Не удалось проверить ответ. Отправьте его ещё раз.</string>
+    <string name="reading_title">Практика из своего текста</string>
+    <string name="reading_source">Вставьте короткий текст</string>
+    <string name="reading_prepare">Подготовить вопросы</string>
+    <string name="reading_choose">Выберите задание</string>
+    <string name="reading_answer">Ваш ответ</string>
+    <string name="reading_check">Проверить ответ</string>
+    <string name="reading_error">Не удалось проверить ответ. Попробуйте ещё раз.</string>
+    <string name="reading_fallback">Вопросы по тексту недоступны. Выберите готовый вопрос.</string>
+    <string name="reading_main">Сформулируйте главную мысль в одном предложении.</string>
+    <string name="reading_detail">Выберите важную деталь и объясните, почему она важна.</string>
+    <string name="reading_words">Слова для печати</string>
+    <string name="reading_word">Слово или фраза</string>
+    <string name="reading_include">Включить карточку %1$d в PDF</string>
+    <string name="reading_add">Добавить слово</string>
+    <string name="reading_invalid">Проверьте отмеченные карточки. Уберите повторы и заполните оба поля. Слово — до 80 символов, перевод — до 180.</string>
 </resources>
