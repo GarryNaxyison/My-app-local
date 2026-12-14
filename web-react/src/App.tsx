@@ -5621,7 +5621,11 @@ function ViewRenderer(props: ViewRendererProps) {
   if (props.activeView === "home") return <HomeView {...props} />;
   if (props.activeView === "tutor") return <TutorView {...props} />;
   if (props.activeView === "lesson") return <ChatWorkView mode="lesson" {...props} />;
-  if (props.activeView === "practice") return <ChatWorkView mode="practice" {...props} />;
+  if (props.activeView === "practice") {
+    const owner = props.session.account?.login || props.user.telegram_account?.id;
+    const cardKey = owner ? `neriva-text-cards:${owner}:${props.user.learning_language}:${props.user.interface_language}` : "";
+    return <ChatWorkView mode="practice" {...props} cardKey={cardKey} />;
+  }
   if (props.activeView === "roleplay") return <RoleplayView {...props} />;
   if (props.activeView === "shadowing") return <ChatWorkView mode="shadowing" {...props} />;
   if (props.activeView === "pronunciation") return <PronunciationDashboardView {...props} />;
@@ -7553,6 +7557,7 @@ function TeacherDashboardView({ user, session, vocabulary, mistakes, copy, aiTut
   );
 }
 function ChatWorkView({
+  cardKey = "",
   mode,
   messages,
   activeLessonTaskId,
@@ -7576,7 +7581,7 @@ function ChatWorkView({
   isPhraseSaved,
   setView,
   loadMistakes,
-}: Pick<ViewRendererProps, "messages" | "activeLessonTaskId" | "draft" | "setDraft" | "voiceFile" | "imageFile" | "setVoiceFile" | "setImageFile" | "startLesson" | "submitLesson" | "submitPractice" | "startShadowing" | "submitShadowing" | "shadowingTarget" | "busy" | "copy" | "user" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & Partial<Pick<ViewRendererProps, "submitPronunciation">> & { mode: "lesson" | "practice" | "shadowing" }) {
+}: Pick<ViewRendererProps, "messages" | "activeLessonTaskId" | "draft" | "setDraft" | "voiceFile" | "imageFile" | "setVoiceFile" | "setImageFile" | "startLesson" | "submitLesson" | "submitPractice" | "startShadowing" | "submitShadowing" | "shadowingTarget" | "busy" | "copy" | "user" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & Partial<Pick<ViewRendererProps, "submitPronunciation">> & { cardKey?: string; mode: "lesson" | "practice" | "shadowing" }) {
   const isLesson = mode === "lesson";
   const isPractice = mode === "practice";
   const isShadowing = mode === "shadowing";
@@ -7612,7 +7617,7 @@ function ChatWorkView({
   const answerLabel = copy("lesson_answer", "Lesson answer");
   return (
     <div className={cn("chat-workspace", `chat-workspace--${mode}`, isShadowing && !visibleMessages.length && "chat-workspace--single")} data-work-mode={mode}>
-      {isPractice && <TextPractice russian={languageCode(user.interface_language) === "ru"} />}
+      {isPractice && <TextPractice key={cardKey} cardKey={cardKey} russian={languageCode(user.interface_language) === "ru"} />}
       {lessonHasActiveTask ? (
         <div className="lesson-answer-shortcut">
           <Button type="button" variant="outline" onClick={() => {

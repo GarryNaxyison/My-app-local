@@ -1,0 +1,50 @@
+.text-practice {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.text-practice > summary {
+  cursor: pointer;
+  line-height: 1.5;
+  padding-block: 12px;
+  font-weight: 700;
+}
+.text-practice > form, .text-practice > ul, .text-scenario, .text-cards {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.text-practice > form textarea { min-height: 100px; width: 100%; resize: vertical; }
+.text-practice > ul button, .text-scenario button {
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+  text-align: start;
+  justify-content: flex-start;
+  width: 100%;
+}
+.text-scenario {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+.text-cards { padding-top: 16px; border-top: 1px solid var(--line); }
+.text-cards p, .text-cards h3 { margin: 0; }
+.text-cards p { color: var(--muted); }
+.text-card-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.text-card-row > label { display: grid; place-items: center; cursor: pointer; min-height: 44px; }
+.text-card-row input:not([type="checkbox"]) { width: 100%; min-width: 0; min-height: 44px; }
+.text-card-row input[type="checkbox"] { width: 20px; height: 20px; padding: 0; accent-color: #147658; }
+.text-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+  .text-card-row { grid-template-columns: 44px minmax(0, 1fr); }
+  .text-card-row > label { grid-row: span 2; }
+  .text-card-actions button { width: 100%; transform: none !important; }
+}
+.text-practice button[aria-pressed="true"] {
+  outline: 2px solid #219879;
+  outline-offset: -2px;
+}

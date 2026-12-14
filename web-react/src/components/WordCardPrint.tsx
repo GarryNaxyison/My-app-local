@@ -6,6 +6,7 @@ import "./word-card-print.css";
 interface Props {
   items: VocabularyItem[];
   russian: boolean;
+  preselected?: boolean;
 }
 
 function printWordCards(pages: PrintSheet[], layout: WordCardLayout, logo: HTMLImageElement | null | undefined) {
@@ -41,7 +42,7 @@ function printWordCards(pages: PrintSheet[], layout: WordCardLayout, logo: HTMLI
   document.body.append(frame);
 }
 
-export function WordCardPrint({ items, russian }: Props) {
+export function WordCardPrint({ items, russian, preselected }: Props) {
   const [open, setOpen] = useState(false);
   const [layout, setLayout] = useState<WordCardLayout>("fold");
   const [omitted, setOmitted] = useState<Set<number>>(() => new Set());
@@ -102,7 +103,7 @@ export function WordCardPrint({ items, russian }: Props) {
               ? russian ? "Режьте по сплошной линии, сгибайте по пунктиру печатной стороной наружу." : "Cut on the solid line and fold on the dashed line with the printed sides facing out."
               : russian ? "Режьте по сплошной линии." : "Cut on the solid line."}
           </p>
-          <details>
+          {!preselected && <details>
             <summary>{russian ? "Выбрать слова" : "Choose words"}</summary>
             <ul className="word-card-print__selection">
               {items.map((item, index) => (
@@ -114,7 +115,7 @@ export function WordCardPrint({ items, russian }: Props) {
                 </li>
               ))}
             </ul>
-          </details>
+          </details>}
           {oversized.length > 0 && <p role="status">{russian ? "Не поместились даже на отдельном листе" : "Too long even on a separate sheet"} — {oversized.join(", ")}</p>}
           {error && <p role="alert">{russian ? "Не удалось разложить набор. Снимите отметку с самых длинных карточек и повторите." : "The set could not be laid out. Deselect the longest cards and try again."}</p>}
           <div className="word-card-print__sheets">

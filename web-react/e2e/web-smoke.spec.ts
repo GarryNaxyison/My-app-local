@@ -1137,6 +1137,89 @@ test("travel route unlocks printable cards after three exercises", async ({ page
   await expect(page.locator(".roleplay-grid-v2")).toHaveCount(0);
 });
 
+test("text practice saves edited cards and checks a scenario without losing an answer", async ({ page }, testInfo) => {
+  const scenario = "Tell a friend when to meet you at the station.";
+  await page.route("**/api/practice/text-questions", route => route.fulfill({json: {
+    scenario, questions: ["When?", "Where?"], words: [
+      {word:"train",translation:"состав"}, {word:"station",translation:"станция"},
+    ],
+  }}));
+  let checks = 0;
+  await page.route("**/api/practice", route => {
+    expect(route.request().postDataJSON().text).toContain(scenario);
+    return route.fulfill(++checks === 1 ? {status:503} : {json:{reply:"Good answer."}});
+  });
+  await page.goto("/app/?view=practice");
+  const panel = page.locator(".text-practice");
+  await panel.locator("summary").first().click();
+  await panel.locator("textarea").first().fill("My train leaves the station at nine.");
+  await panel.getByRole("button", {name:"Подготовить вопросы"}).click();
+  await panel.getByRole("button",{name:scenario}).click({timeout:3000});
+  const answer = panel.getByLabel("Ваш ответ");
+  await answer.fill("Meet me at eight.");
+  const check = panel.getByRole("button",{name:"Проверить ответ"});
+  await check.click();
+  await expect(panel).toContainText("Не удалось проверить");
+  await expect(answer).toHaveValue("Meet me at eight.");
+  await check.click();
+  await expect(panel).toContainText("Good answer.");
+  const editor = panel.locator(".text-cards");
+  await editor.getByRole("checkbox").last().uncheck();
+  const translation = editor.getByLabel("Перевод 1");
+  await translation.fill("");
+  const save = editor.getByRole("button",{name:"Сохранить набор"});
+  await expect(save).toBeDisabled();
+  await translation.fill("поезд");
+  await save.click();
+  await expect(editor).toContainText("Набор сохранён");
+  await editor.scrollIntoViewIfNeeded();
+  await page.screenshot({ path:testInfo.outputPath("cards.png"), animations:"disabled", scale:"css" });
+  await expect.poll(() => editor.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.reload();
+  await panel.locator("summary").first().click();
+  await expect(translation).toHaveValue("поезд");
+  await expect(editor.getByRole("checkbox")).toHaveCount(1);
+  await expect(panel.locator("textarea").first()).toHaveValue("");
+  await panel.getByRole("button",{name:"Печатные карточки"}).click();
+  await expect(panel.locator("[data-word-card-sheet]")).toHaveCount(1);
+  await page.evaluate(() => localStorage.setItem("poliglot-onboarding-v2:another", JSON.stringify({completed_at: new Date().toISOString()})));
+  testSessionPayloadOverride = {...sessionPayload, account:{...sessionPayload.account,login:"another"}};
+  await page.reload();
+  await panel.locator("summary").first().click();
+  await expect(editor).toHaveCount(0);
+});
+
+test("text practice handles empty results and storage failure without losing edits", async ({page}) => {
+  await page.route("**/api/practice/text-questions", route => route.fulfill({json:{questions:[],words:[]}}));
+  await page.goto("/app/?view=practice");
+  const panel = page.locator(".text-practice");
+  await panel.locator("summary").first().click();
+  await panel.locator("textarea").first().fill("🚆".repeat(1200));
+  await panel.getByRole("button",{name:"Подготовить вопросы"}).click();
+  await expect(panel.getByRole("button",{name:/главную мысль/})).toBeVisible();
+  const editor = panel.locator(".text-cards");
+  await editor.getByRole("button",{name:"Добавить слово"}).click();
+  await editor.getByLabel("Слово 1").fill("train");
+  await editor.getByLabel("Перевод 1").fill("поезд");
+  await editor.getByRole("button",{name:"Добавить слово"}).click();
+  await editor.getByLabel("Слово 2").fill(" Train ");
+  await editor.getByLabel("Перевод 2").fill("состав");
+  await expect(editor.getByRole("button",{name:"Сохранить набор"})).toBeDisabled();
+  await editor.getByRole("checkbox").last().uncheck();
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith("neriva-text-cards:")) throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await editor.getByRole("button",{name:"Сохранить набор"}).click();
+  await expect(editor.getByRole("alert")).toContainText("Не удалось сохранить");
+  await expect(editor.getByLabel("Перевод 1")).toHaveValue("поезд");
+  await editor.getByRole("button",{name:"Печатные карточки"}).click();
+  await expect(editor.locator("[data-word-card-sheet]")).toHaveCount(1);
+});
+
 test("practice with pasted text checks the learner answer in context", async ({ page }) => {
   await page.route("**/api/practice/text-questions", (route) => {
     expect(route.request().postDataJSON()).toEqual({ text: "The train leaves at nine." });
