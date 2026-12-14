@@ -394,7 +394,7 @@ func TestReactPWAUpdatesInstalledShellFromNetwork(t *testing.T) {
 		`const hadController = !!navigator.serviceWorker.controller`,
 		`registration.update()`,
 		`SKIP_WAITING`,
-		`neriva-app-static-v3`,
+		`neriva-app-static-v4`,
 		`fetch(request)`,
 		`request.mode === "navigate"`,
 	} {

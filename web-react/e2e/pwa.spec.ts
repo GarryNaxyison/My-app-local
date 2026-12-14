@@ -44,7 +44,7 @@ test("the service worker reuses entry assets and stores a single public app shel
   });
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   const cacheKeys = () => page.evaluate(async () => {
-    const cache = await caches.open("neriva-app-static-v3");
+    const cache = await caches.open("neriva-app-static-v4");
     return (await cache.keys()).map((entry) => new URL(entry.url).pathname + new URL(entry.url).search);
   });
   await expect.poll(cacheKeys).toContain(asset);

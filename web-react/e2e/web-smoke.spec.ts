@@ -1264,6 +1264,83 @@ test("saved offline marks sync on sign-in without sending another account's mark
   expect(await page.evaluate(() => localStorage.getItem("neriva-offline-synced:another"))).toBeNull();
 });
 
+test("offline selection keeps chosen cards across pages and reload", async ({ page }, testInfo) => {
+  await page.goto("/app/");
+  await page.evaluate(() => {
+    const cards = Array.from({length: 12}, (_, i) => ({
+      id: "item-" + i, title: "Choice " + i, answer: i === 2 ? "" : "Answer " + i, source: "phrasebook",
+    }));
+    localStorage.setItem("poliglot-offline-deck-v2:demor22", JSON.stringify(cards));
+  });
+  await page.goto("/app/?view=offline");
+  const picker = page.locator(".offline-picker");
+  const choose = picker.getByRole("button", { name: /Выбрать карточки|Choose cards/ });
+  await choose.click({timeout: 3000});
+  const boxes = page.locator(".offline-deck-grid-v2 input[type=checkbox]");
+  await expect(boxes.nth(2)).toBeDisabled();
+  await boxes.first().check();
+  await expect(picker).toContainText("1 / 100");
+  await picker.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("picker.png"), animations: "disabled", scale: "css" });
+  expect(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBeTruthy();
+  await page.locator(".offline-pagination-v2 button").nth(1).click();
+  await boxes.last().check();
+  await picker.getByRole("button", { name: /Сохранить|Save/ }).click();
+  const ids = () => page.evaluate(() => JSON.parse(localStorage.getItem("neriva-offline-cards:demor22") || "[]").map((c: {id:string}) => c.id));
+  expect(await ids()).toEqual(["item-0","item-11"]);
+  await page.reload();
+  await choose.click();
+  await expect(boxes.first()).toBeChecked();
+  await boxes.first().uncheck();
+  await picker.getByRole("button", {name: /Отмена|Cancel/}).click();
+  expect(await ids()).toEqual(["item-0","item-11"]);
+  await page.locator(".offline-card-delete-v2").first().click();
+  expect(await ids()).toEqual(["item-11"]);
+});
+
+test("offline selection survives catalog refresh and a storage error", async ({ page }) => {
+  await page.goto("/app/?view=offline");
+  const refresh = page.locator(".offline-hero-v2 .home-insights-v2__actions button").first();
+  const picker = page.locator(".offline-picker");
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("neriva-offline-cards:demor22") || "[]").map((item: {id: string}) => item.id));
+  await refresh.click();
+  await expect.poll(async () => (await saved()).length).toBeGreaterThan(1);
+  await picker.getByRole("button",{name:/Выбрать карточки|Choose cards/}).click();
+  await picker.getByRole("button",{name:/Снять выбор|Deselect all/}).click();
+  await page.locator(".offline-deck-grid-v2 input:enabled").first().check();
+  const save = picker.getByRole("button",{name:/Сохранить|Save/});
+  await save.click();
+  const ids = await saved();
+  expect(ids).toHaveLength(1);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await picker.getByRole("button",{name:/Выбрать карточки|Choose cards/}).click();
+  await expect(picker).toContainText("1 / 100");
+  await picker.getByRole("button",{name:/Выбрать все|Select all/}).click();
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith("neriva-offline-cards:")) throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await save.click();
+  await expect(picker.getByRole("alert")).toBeVisible();
+  expect(await saved()).toEqual(ids);
+});
+
+test("offline selection stays intact when a source fails", async ({ page }) => {
+  await page.goto("/app/");
+  await page.evaluate(() => {
+    localStorage.setItem("neriva-offline-cards:demor22", JSON.stringify([{ id:"existing", title:"Seat", answer:"Место" }]));
+  });
+  await page.route("**/api/mistakes", route => route.fulfill({status:503,json:{}}));
+  await page.goto("/app/?view=offline");
+  await page.locator(".offline-hero-v2 .home-insights-v2__actions button").first().click();
+  await expect(page.locator(".offline-picker [role=alert]")).toBeVisible({timeout:2500});
+  expect(await page.evaluate(() => localStorage.getItem("neriva-offline-cards:demor22"))).toContain("existing");
+});
+
 test("refreshing the offline deck saves cards under the signed-in account", async ({ page }) => {
   await page.goto("/app/?view=offline");
   await page.locator(".offline-hero-v2 .home-insights-v2__actions button").first().click();
@@ -1625,7 +1702,7 @@ test("app shell embeds branded loader before JavaScript hydrates", () => {
 
 test("PWA service worker limits cleanup to app shell caches", () => {
   const worker = readFileSync("public/offline-deck-sw.js", "utf8");
-  expect(worker).toContain('const CACHE_NAME = "neriva-app-static-v3"');
+  expect(worker).toContain('const CACHE_NAME = "neriva-app-static-v4"');
   expect(worker).toContain("neriva-app-static-|poliglot-v2-static-shell-");
 });
 
@@ -1633,7 +1710,7 @@ test("PWA caches static app assets without caching API responses", () => {
   const worker = readFileSync("public/offline-deck-sw.js", "utf8");
   expect(worker).toContain('url.pathname.startsWith("/api/")');
   expect(worker).toContain("isBuildAsset(url)");
-  expect(worker).toContain("if (cached) return cached");
+  expect(worker).toContain("if (validAsset(url.pathname, cached)) return cached");
   expect(worker).toContain("cacheShell");
 });
 

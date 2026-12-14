@@ -99,7 +99,7 @@ import { recordLearningEvent } from "./lib/learningEvents";
 import { TextPractice } from "./components/TextPractice";
 import { LearningGames } from "./components/LearningGames";
 import { TravelRoute } from "./components/TravelRoute";
-import { OfflineReview, saveOfflineCards, clearOfflineOwner, selectOfflineOwner, syncOfflineCards } from "./components/OfflineReview";
+import { OfflineReview, offlineCardIDs, saveOfflineCards, clearOfflineOwner, selectOfflineOwner, syncOfflineCards } from "./components/OfflineReview";
 import { MistakeTransfer } from "./components/MistakeTransfer";
 import { buildMistakeTransfer, type MistakeTransferTask } from "./lib/mistakeTransfer";
 import { pwaUsesRussian } from "./components/PwaInstall";
@@ -3087,10 +3087,11 @@ export function App() {
     void startLevel();
   };
 
-  const loadVocabulary = async (page = vocabularyMeta.page, options: { navigate?: boolean } = {}): Promise<VocabularyItem[]> => {
+  const loadVocabulary = async (page = vocabularyMeta.page, options: { navigate?: boolean; requireItems?: boolean } = {}): Promise<VocabularyItem[]> => {
     const payload = await runAction("vocabulary", () => api<ApiRecord>(`/api/vocabulary?page=${encodeURIComponent(String(page))}`));
-    if (!payload) return [];
     const record = getRecord(payload);
+    if (options.requireItems && !Array.isArray(record.items)) throw new Error("Offline source unavailable");
+    if (!payload) return [];
     const items = Array.isArray(record.items) ? (record.items as VocabularyItem[]) : [];
     setVocabulary(items);
     setVocabularyMeta({
@@ -3103,10 +3104,11 @@ export function App() {
     return items;
   };
 
-  const loadMistakes = async (options: { navigate?: boolean } = {}): Promise<MistakeItem[]> => {
+  const loadMistakes = async (options: { navigate?: boolean; requireItems?: boolean } = {}): Promise<MistakeItem[]> => {
     const payload = await runAction("mistakes", () => api<ApiRecord>("/api/mistakes"));
-    if (!payload) return [];
     const record = getRecord(payload);
+    if (options.requireItems && !Array.isArray(record.items)) throw new Error("Offline source unavailable");
+    if (!payload) return [];
     const items = Array.isArray(record.items) ? (record.items as MistakeItem[]) : [];
     setMistakes(items);
     if (options.navigate !== false) setView("mistakes");
@@ -5468,9 +5470,9 @@ type ViewRendererProps = {
   levelResult: TrainerResult | null;
   vocabulary: VocabularyItem[];
   vocabularyMeta: VocabularyPage;
-  loadVocabulary: (page?: number, options?: { navigate?: boolean }) => Promise<VocabularyItem[]>;
+  loadVocabulary: (page?: number, options?: { navigate?: boolean; requireItems?: boolean }) => Promise<VocabularyItem[]>;
   mistakes: MistakeItem[];
-  loadMistakes: (options?: { navigate?: boolean }) => Promise<MistakeItem[]>;
+  loadMistakes: (options?: { navigate?: boolean; requireItems?: boolean }) => Promise<MistakeItem[]>;
   mistakePractice: MistakeItem | null;
   mistakePracticeIndex: number | null;
   mistakeAnswer: string;
@@ -7194,7 +7196,7 @@ function buildOfflineDeck(vocabulary: VocabularyItem[], mistakes: MistakeItem[],
     source: "vocabulary" as const,
   }));
   const repairs = mistakes.slice(0, 20).map((item, index) => ({
-    id: `mistake-${item.index ?? index}`,
+    id: `mistake-${item.review_id || (item.index ?? index)}`,
     title: item.word || item.context || "",
     answer: item.correction,
     example: item.explanation,
@@ -7240,18 +7242,44 @@ function formatOfflineDeckTxt(deck: OfflineDeckItem[], copy: (key: string, fallb
 function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, loadMistakes, busy, copy, session, user }: ViewRendererProps) {
   const owner = asText(session.account?.login || user.telegram_account?.id);
   const deckKey = `poliglot-offline-deck-v2:${owner}`;
-  const [deck, setDeck] = useState<OfflineDeckItem[]>(() => {
+  const [deck, setDeck] = useState<OfflineDeckItem[] | null>(() => {
     try {
-      if (!owner) return [];
-      const saved = JSON.parse(localStorage.getItem(deckKey) || "[]");
-      return Array.isArray(saved) ? saved : [];
+      if (!owner) return null;
+      const saved = JSON.parse(localStorage.getItem(deckKey) || "null");
+      return Array.isArray(saved) ? saved : null;
     } catch {
-      return [];
+      return null;
     }
   });
   const [page, setPage] = useState(0);
-  const sourceDeck = deck.length ? deck : buildOfflineDeck(vocabulary, mistakes, phrasebook);
+  const sourceDeck = deck ?? buildOfflineDeck(vocabulary, mistakes, phrasebook);
   const visibleDeck = sourceDeck;
+  const ru = languageCode(user.interface_language) === "ru";
+  const [saved, setSaved] = useState(() => offlineCardIDs(owner));
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const [saveError, setSaveError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const eligible = visibleDeck.filter(item => item.answer?.trim());
+  const persist = (items: OfflineDeckItem[], ids: string[] | null) => {
+    const chosen = items.filter(item => item.answer?.trim() && (!ids || ids.includes(item.id))).slice(0, 100);
+    if (!saveOfflineCards(owner, chosen)) {
+      setSaveError(true);
+      return;
+    }
+    setSaved(chosen.map(item => item.id));
+    setSelection(null);
+    setSaveError(false);
+  };
+  const updateCatalog = (items: OfflineDeckItem[], ids: string[] | null) => {
+    try {
+      if (!owner) return;
+      localStorage.setItem(deckKey, JSON.stringify(items));
+      setDeck(items);
+      persist(items, ids);
+    } catch {
+      setSaveError(true);
+    }
+  };
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(visibleDeck.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
@@ -7265,19 +7293,27 @@ function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, lo
     .filter((section) => section.items.length > 0);
   useEffect(() => {
     setPage(0);
-  }, [deck.length]);
+  }, [deck?.length]);
   const refreshDeck = async () => {
-    const [nextVocabulary, nextMistakes] = await Promise.all([loadVocabulary(0, { navigate: false }), loadMistakes({ navigate: false })]);
-    const next = buildOfflineDeck(nextVocabulary.length ? nextVocabulary : vocabulary, nextMistakes.length ? nextMistakes : mistakes, phrasebook);
-    setDeck(next);
-    saveOfflineCards(owner, next);
-    if (owner) localStorage.setItem(deckKey, JSON.stringify(next));
+    setRefreshing(true);
+    try {
+      const options = { navigate: false, requireItems: true };
+      const [words, repairs] = await Promise.all([loadVocabulary(0, options), loadMistakes(options)]);
+      const next = buildOfflineDeck(words, repairs, phrasebook);
+      if (!next.length && saved?.length) {
+        setSaveError(true);
+        return;
+      }
+      updateCatalog(next, saved);
+    } catch {
+      setSaveError(true);
+    } finally {
+      setRefreshing(false);
+    }
   };
   const removeDeckItem = (itemId: string) => {
     const next = sourceDeck.filter((item) => item.id !== itemId);
-    setDeck(next);
-    saveOfflineCards(owner, next, true);
-    if (owner) localStorage.setItem(deckKey, JSON.stringify(next));
+    updateCatalog(next, saved ?? []);
   };
   const downloadDeck = (format: "txt" | "json") => {
     const exportDeck = visibleDeck;
@@ -7297,7 +7333,7 @@ function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, lo
       <section className="v2-panel offline-deck-list-v2">
         <div className="offline-deck-head-v2">
           <div className="offline-deck-summary-v2">
-            <span className="eyebrow">{copy("saved_offline", "Saved offline")}</span>
+            <span className="eyebrow">{ru ? "Все карточки" : copy("cards", "Cards")}</span>
             <h2>{visibleDeck.length ? `${visibleDeck.length} ${copy("cards", "cards")}` : copy("no_offline_cards", "Пока нет карточек.")}</h2>
           </div>
           <div className="offline-hero-v2">
@@ -7305,11 +7341,24 @@ function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, lo
             <h2>{copy("offline_decks_title", "PWA mini-decks для повторения")}</h2>
             <p>{copy("offline_decks_body", "Мини-колоды сохраняются в браузере и доступны без Telegram. Service worker кэширует web shell.")}</p>
             <div className="home-insights-v2__actions">
-              <Button onClick={() => void refreshDeck()} disabled={busy === "vocabulary" || busy === "mistakes"}><Repeat2 size={16} />{copy("refresh_deck", "Обновить колоду")}</Button>
+              <Button onClick={() => void refreshDeck()} disabled={refreshing || selection !== null || busy === "vocabulary" || busy === "mistakes"}><Repeat2 size={16} />{copy("refresh_deck", "Обновить колоду")}</Button>
               <Button variant="outline" onClick={() => downloadDeck("txt")} disabled={!visibleDeck.length}><Download size={16} />TXT</Button>
               <Button variant="outline" onClick={() => downloadDeck("json")} disabled={!visibleDeck.length}><Download size={16} />JSON</Button>
             </div>
           </div>
+        </div>
+        <div className="offline-picker" data-editing={selection !== null}>
+          <span role="status">{selection ? (ru ? "Выбрано" : "Selected") : (ru ? "Для повтора без сети" : "For offline review")} · {selection?.length ?? saved?.length ?? 0} / 100</span>
+          {selection ? <>
+            <Button variant="outline" onClick={() => setSelection(eligible.slice(0, 100).map(item => item.id))}>{ru ? "Выбрать все" : "Select all"}</Button>
+            <Button variant="outline" onClick={() => setSelection([])}>{ru ? "Снять выбор" : "Deselect all"}</Button>
+            <Button variant="ghost" onClick={() => { setSelection(null); setSaveError(false); }}>{ru ? "Отмена" : "Cancel"}</Button>
+            <Button onClick={() => updateCatalog(visibleDeck, selection)}>{ru ? "Сохранить" : "Save"}</Button>
+          </> : <Button variant="outline" disabled={refreshing || !eligible.length || !owner || busy === "vocabulary" || busy === "mistakes"}
+            onClick={() => setSelection(eligible.filter(item => saved?.includes(item.id)).map(item => item.id))}>
+            {ru ? "Выбрать карточки" : "Choose cards"}
+          </Button>}
+          {saveError && <p role="alert">{ru ? "Не удалось сохранить колоду. Попробуйте ещё раз." : "Could not save the deck. Please try again."}</p>}
         </div>
         <div className="offline-pagination-v2">
           <span>{copy("showing_cards_page", "Показано по 10")}: {visibleDeck.length ? `${safePage + 1}/${totalPages}` : "0/0"}</span>
@@ -7328,20 +7377,28 @@ function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, lo
               <div className="offline-deck-grid-v2">
                 {section.items.map((item) => (
                   <article key={item.id} data-source={item.source}>
+              {selection && <label className="offline-pick-card">
+                <input type="checkbox" checked={selection.includes(item.id)}
+                  aria-label={item.title}
+                  disabled={!item.answer?.trim() || (selection.length >= 100 && !selection.includes(item.id))}
+                  onChange={event => setSelection(event.target.checked ? [...selection, item.id] : selection.filter(id => id !== item.id))} />
+                {item.answer?.trim() ? (ru ? "Без сети" : "Offline") : (ru ? "Нет ответа" : "No answer")}
+              </label>}
               <small>{offlineSourceUiLabel(item.source, copy)}</small>
               <strong>{item.title}</strong>
               {item.answer ? <span>{item.answer}</span> : null}
               {item.example ? <p>{item.example}</p> : null}
-              <Button
+              {!selection && <Button
                 className="offline-card-delete-v2"
                 variant="ghost"
                 size="sm"
                 type="button"
+                disabled={refreshing}
                 onClick={() => removeDeckItem(item.id)}
                 aria-label={copy("delete_card", "Удалить карточку")}
               >
                 <Trash2 size={15} />
-              </Button>
+              </Button>}
                   </article>
                 ))}
               </div>

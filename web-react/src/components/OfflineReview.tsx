@@ -62,16 +62,27 @@ export async function syncOfflineCards(owner: string, signal: AbortSignal) {
   }
 }
 
-export function saveOfflineCards(owner: string, cards: Card[], replaceOnly = false) {
-  if (!owner) return;
+export function offlineCardIDs(owner: string): string[] | null {
+  try {
+    const raw = localStorage.getItem(`neriva-offline-cards:${owner}`);
+    if (!raw) return null;
+    return (JSON.parse(raw) as Card[]).map(card => card.id);
+  } catch {
+    return null;
+  }
+}
+
+export function saveOfflineCards(owner: string, cards: Card[]) {
+  if (!owner) return false;
   try {
     const key = `neriva-offline-cards:${owner}`;
-    const selected = replaceOnly ? JSON.parse(localStorage.getItem(key) || "[]") as Card[] : cards;
-    const allowed = new Set(cards.map((card) => card.id));
-    localStorage.setItem(key, JSON.stringify(selected.filter((card) => card.answer && allowed.has(card.id)).slice(0, 100)));
+    const current = localStorage.getItem(ownerKey);
+    if (current && current !== owner) return false;
     localStorage.setItem(ownerKey, owner);
+    localStorage.setItem(key, JSON.stringify(cards.filter(card => card.answer?.trim()).slice(0, 100)));
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 

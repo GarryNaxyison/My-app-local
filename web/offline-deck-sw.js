@@ -1,4 +1,4 @@
-const CACHE_NAME = "neriva-app-static-v3";
+const CACHE_NAME = "neriva-app-static-v4";
 const SHELL_PATH = "/app/";
 const BRAND_ASSETS = ["neriva-symbol.png", "neriva-wordmark.png", "neriva-icon-192.png"];
 const NETWORK_SHELL_PATHS = new Set([SHELL_PATH, "/app/index.html", "/app/mobile", "/app/desktop"]);
@@ -11,8 +11,16 @@ function isBrandAsset(url) {
   return BRAND_ASSETS.some((name) => url.pathname === `/app/assets/${name}`);
 }
 
+function validAsset(path, response) {
+  if (!response?.ok || response.redirected || response.status !== 200) return false;
+  const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (path.endsWith(".css")) return type === "text/css";
+  if (path.endsWith(".js")) return /^(application|text)\/(javascript|ecmascript)$/.test(type);
+  return type === "image/png";
+}
+
 async function storeAsset(cache, request, response) {
-  if (response.ok && !response.redirected) {
+  if (validAsset(new URL(request.url).pathname, response)) {
     await cache.put(request, response.clone()).catch(() => undefined);
   }
   return response;
@@ -29,22 +37,27 @@ async function cacheShell(cache, response) {
   if (!entryAssets.size) return;
 
   const assetsReady = await Promise.all([...entryAssets].map(async (path) => {
-    if (await cache.match(path)) return true;
+    if (validAsset(path, await cache.match(path, { ignoreVary: true }))) return true;
     const asset = await fetch(path);
-    if (!asset.ok || asset.redirected) return false;
+    if (!validAsset(path, asset)) return false;
     await cache.put(path, asset);
     return true;
   }));
-  if (assetsReady.every(Boolean)) await cache.put(SHELL_PATH, response);
+  if (!assetsReady.every(Boolean)) return false;
+  await cache.put(SHELL_PATH, response);
+  return true;
 }
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await Promise.allSettled([
-      fetch(SHELL_PATH, { cache: "reload" }).then((response) => cacheShell(cache, response)),
-      ...BRAND_ASSETS.map((name) => cache.add(`/app/assets/${name}`)),
-    ]);
+    // Reject an incomplete installation so the active worker keeps its working cache.
+    const shell = await fetch(SHELL_PATH, { cache: "reload" });
+    if (!await cacheShell(cache, shell)) throw new Error("Incomplete offline shell");
+    await Promise.allSettled(BRAND_ASSETS.map(async name => {
+      const request = new Request(new URL(`/app/assets/${name}`, self.location.origin));
+      await storeAsset(cache, request, await fetch(request));
+    }));
     await self.skipWaiting();
   })());
 });
@@ -87,7 +100,7 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(CACHE_NAME);
       // These same-origin URLs identify one asset, including for module requests with Origin.
       const cached = await cache.match(url.pathname, { ignoreVary: true });
-      if (cached) return cached;
+      if (validAsset(url.pathname, cached)) return cached;
       return storeAsset(cache, request, await fetch(request));
     })());
   }
