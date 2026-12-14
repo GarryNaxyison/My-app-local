@@ -984,4 +984,6 @@
     <string name="lesson_preview">Listen to recording</string>
     <string name="lesson_stop_preview">Stop playback</string>
     <string name="lesson_preview_failed">Could not play the recording. Try again or record a new answer.</string>
+    <string name="lesson_practice_correction">Practise saying the corrected phrase</string>
+    <string name="lesson_return_feedback">Back to lesson feedback</string>
 </resources>

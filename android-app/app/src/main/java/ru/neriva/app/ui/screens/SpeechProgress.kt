@@ -1,7 +1,20 @@
 package ru.neriva.app.ui.screens
 
+import ru.neriva.app.data.api.LessonResponse
 import ru.neriva.app.data.api.SpeechAttempt
 import ru.neriva.app.data.api.SpeechReport
+
+// The pronunciation endpoint accepts a single line of up to 160 Unicode code points.
+internal fun LessonResponse.practiceTarget(): String? {
+    val line = correctionAudioText?.trim()?.lineSequence()?.firstOrNull()?.trim()
+        ?.takeIf { it.isNotEmpty() } ?: return null
+    if (line.codePointCount(0, line.length) <= 160) return line
+    val end = line.offsetByCodePoints(0, 160)
+    val prefix = line.substring(0, end)
+    if (line[end].isWhitespace()) return prefix.trimEnd()
+    val boundary = prefix.indexOfLast { it.isWhitespace() }
+    return if (boundary > 0) prefix.substring(0, boundary).trimEnd() else prefix
+}
 
 internal data class SpeechProgress(
     val target: String,

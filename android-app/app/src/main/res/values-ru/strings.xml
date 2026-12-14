@@ -981,4 +981,6 @@
     <string name="lesson_preview">Прослушать запись</string>
     <string name="lesson_stop_preview">Остановить прослушивание</string>
     <string name="lesson_preview_failed">Не удалось воспроизвести запись. Попробуйте ещё раз или запишите ответ заново.</string>
+    <string name="lesson_practice_correction">Произнести исправленную фразу</string>
+    <string name="lesson_return_feedback">Вернуться к разбору урока</string>
 </resources>

@@ -383,6 +383,7 @@ data class LessonAnswerRequest(val text: String)
 
 @kotlinx.serialization.Serializable
 data class LessonResponse(
+    @kotlinx.serialization.SerialName("correction_audio_text") val correctionAudioText: String? = null,
     @kotlinx.serialization.SerialName("from_voice") val fromVoice: Boolean = false,
     val transcript: String? = null,
     val lesson: String? = null,

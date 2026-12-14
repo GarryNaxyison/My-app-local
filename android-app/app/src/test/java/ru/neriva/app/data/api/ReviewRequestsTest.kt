@@ -26,7 +26,7 @@ class ReviewRequestsTest {
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
         val response = when (request.url.encodedPath) {
             "/api/practice/text-questions" -> """{"scenario":"Meet a friend","questions":["When?","Where?"],"words":[]}"""
-            "/api/lesson/answer" -> """{"feedback":"Good","transcript":"Hello","from_voice":true}"""
+            "/api/lesson/answer" -> """{"feedback":"Good","transcript":"Hello","from_voice":true,"correction_audio_text":"Read this"}"""
             "/api/practice" -> """{"reply":"Checked"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
@@ -101,6 +101,23 @@ class ReviewRequestsTest {
             """POST /api/shadowing/start {"previous":"Last phrase"}""",
             """POST /api/tools/translator-speech {"text":"this","target_language":"en"}""",
         ), requests)
+    }
+
+    @Test fun correctionRetryUsesPronunciationWithoutStartingAnotherTask() = runBlocking {
+        val repo = ru.neriva.app.data.repo.PracticeRepository(api)
+        val result = repo.answerLesson("Read that")
+        val target = requireNotNull(result.correctionAudioText)
+        assertEquals("Read this", target)
+        val file = java.io.File.createTempFile("voice-", ".wav")
+        try {
+            file.writeText("RIFFdata")
+            repo.checkSpeech(file, target, false)
+            assertEquals(2, requests.size)
+            check(requests.last().startsWith("POST /api/pronunciation/check "))
+            check(requests.last().contains("Read this") && !requests.last().contains("Read that"))
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun lessonRecordingDoesNotUploadTextOrLocalFileName() = runBlocking {

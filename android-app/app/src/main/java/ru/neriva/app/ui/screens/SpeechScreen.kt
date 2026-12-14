@@ -27,7 +27,7 @@ import ru.neriva.app.ui.components.rememberMicrophone
 import java.io.File
 
 internal class SpeechViewModel : ViewModel() {
-    private val repo = PracticeRepository(NERIVAApp.instance.apiClient)
+    private val repo by lazy { PracticeRepository(NERIVAApp.instance.apiClient) }
     var progress by mutableStateOf(SpeechProgress(""))
         private set
     var phrase by mutableStateOf("")
@@ -45,6 +45,17 @@ internal class SpeechViewModel : ViewModel() {
     fun select(target: String) {
         progress = SpeechProgress(target)
         error = null
+    }
+
+    fun useCorrection(target: String): Boolean {
+        if (phrase.isNotEmpty() || target.isBlank()) return false
+        phrase = target
+        select(target)
+        return true
+    }
+
+    fun loadBudget() = request {
+        profile = NERIVAApp.instance.apiClient.speechBudget().user
     }
 
     fun next(shadowing: Boolean) = request {
@@ -99,8 +110,23 @@ fun PronunciationScreen(navController: NavHostController) = SpeechScreen(navCont
 @Composable
 fun ShadowingScreen(navController: NavHostController) = SpeechScreen(navController, true)
 
+internal const val LESSON_CORRECTION_ROUTE = "lesson-pronunciation"
+internal const val LESSON_CORRECTION_KEY = "lesson-correction"
+
 @Composable
-private fun SpeechScreen(navController: NavHostController, shadowing: Boolean) {
+internal fun LessonCorrectionScreen(navController: NavHostController) {
+    val target = remember(navController) {
+        navController.previousBackStackEntry?.savedStateHandle?.get<String>(LESSON_CORRECTION_KEY)
+    }
+    if (target.isNullOrBlank()) {
+        LaunchedEffect(Unit) { navController.popBackStack() }
+        return
+    }
+    SpeechScreen(navController, shadowing = false, correction = target)
+}
+
+@Composable
+private fun SpeechScreen(navController: NavHostController, shadowing: Boolean, correction: String? = null) {
     val vm: SpeechViewModel = viewModel()
     val scope = rememberCoroutineScope()
     val state = vm.progress
@@ -112,8 +138,12 @@ private fun SpeechScreen(navController: NavHostController, shadowing: Boolean) {
     LifecycleStartEffect(Unit) {
         onStopOrDispose { playback?.cancel() }
     }
-    LaunchedEffect(Unit) {
-        if (vm.phrase.isBlank() && vm.error == null) vm.next(shadowing)
+    LaunchedEffect(correction) {
+        if (correction != null) {
+            if (vm.useCorrection(correction)) vm.loadBudget()
+        } else if (vm.phrase.isBlank() && vm.error == null) {
+            vm.next(shadowing)
+        }
     }
     LaunchedEffect(state.target) { scroll.scrollTo(0) }
 
@@ -173,8 +203,14 @@ private fun SpeechScreen(navController: NavHostController, shadowing: Boolean) {
                     Text(stringResource(R.string.speech_full_phrase))
                 }
             }
-            TextButton(enabled = ready, onClick = { vm.next(shadowing) }) {
-                Text(stringResource(if (vm.phrase.isBlank()) R.string.retry else R.string.next_phrase))
+            if (correction != null) {
+                TextButton(enabled = ready, onClick = { navController.popBackStack() }) {
+                    Text(stringResource(R.string.lesson_return_feedback))
+                }
+            } else {
+                TextButton(enabled = ready, onClick = { vm.next(shadowing) }) {
+                    Text(stringResource(if (vm.phrase.isBlank()) R.string.retry else R.string.next_phrase))
+                }
             }
         }
     }

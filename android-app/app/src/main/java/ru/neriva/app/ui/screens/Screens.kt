@@ -70,6 +70,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
     val submission: LessonSubmission = androidx.lifecycle.viewmodel.compose.viewModel()
     var voiceMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var correction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var spoken by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val lessonId = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
     var lessonOwner by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -110,6 +111,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     LaunchedEffect(submission.result) {
         val result = submission.result ?: return@LaunchedEffect
         if (feedback != null) return@LaunchedEffect
+        correction = result.practiceTarget()
         feedback = result.feedback
         if (submission.fromVoice) spoken = result.transcript.orEmpty()
         lessonOwner?.let { owner ->
@@ -227,6 +229,16 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                 }
                 Text(stringResource(R.string.lesson_feedback), style = MaterialTheme.typography.titleLarge)
                 Text(it)
+                correction?.let { target ->
+                    OutlinedButton(
+                        onClick = {
+                            val entry = navController.currentBackStackEntry ?: return@OutlinedButton
+                            entry.savedStateHandle[LESSON_CORRECTION_KEY] = target
+                            navController.navigate(LESSON_CORRECTION_ROUTE) { launchSingleTop = true }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) { Text(stringResource(R.string.lesson_practice_correction)) }
+                }
                 Button(
                     onClick = { navController.popBackStack("home", false) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),

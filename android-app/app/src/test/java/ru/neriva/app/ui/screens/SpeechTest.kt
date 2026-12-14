@@ -13,6 +13,27 @@ import ru.neriva.app.data.api.*
 class SpeechTest {
     private val json = Json { ignoreUnknownKeys = true }
 
+    @Test fun lessonRetryOnlyUsesTheExplicitCorrection() {
+        val feedback = LessonResponse(feedback = "Good job", transcript = "I goed")
+        assertNull(feedback.practiceTarget())
+        assertNull(feedback.copy(correctionAudioText = "  ").practiceTarget())
+        assertEquals("I went.", feedback.copy(correctionAudioText = "  I went.\nNext line").practiceTarget())
+        val long = "😀".repeat(161)
+        assertEquals("😀".repeat(160), feedback.copy(correctionAudioText = long).practiceTarget())
+        assertEquals("Start here.", feedback.copy(correctionAudioText = "Start here. " + long).practiceTarget())
+    }
+
+    @Test fun lessonCorrectionSurvivesReentryWhilePracticingAWord() {
+        val vm = SpeechViewModel()
+        assertFalse(vm.useCorrection(""))
+        assertTrue(vm.useCorrection("I went home."))
+        assertEquals("I went home.", vm.progress.target)
+        vm.select("went")
+        assertFalse(vm.useCorrection("I went home."))
+        assertEquals("went", vm.progress.target)
+        assertEquals("I went home.", vm.phrase)
+    }
+
     @Test fun targetAndVoiceBudgetComeFromServer() {
         val task = json.decodeFromString<SpeechAttempt>("""{"target":"Try this","user":{"voice_limit":5,"voice_today":3}}""")
         assertEquals("Try this", task.target)
