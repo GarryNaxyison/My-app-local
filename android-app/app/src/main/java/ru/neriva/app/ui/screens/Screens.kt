@@ -70,6 +70,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
     val submission: LessonSubmission = androidx.lifecycle.viewmodel.compose.viewModel()
     var voiceMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var notePhrase by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var correction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var spoken by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val lessonId = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
@@ -111,6 +112,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     LaunchedEffect(submission.result) {
         val result = submission.result ?: return@LaunchedEffect
         if (feedback != null) return@LaunchedEffect
+        notePhrase = result.correctionAudioText
         correction = result.practiceTarget()
         feedback = result.feedback
         if (submission.fromVoice) spoken = result.transcript.orEmpty()
@@ -198,6 +200,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                 }
                 Text(stringResource(R.string.lesson_feedback), style = MaterialTheme.typography.titleLarge)
                 Text(it)
+                PhraseNoteButton(noteSuggestions(notePhrase), "lesson")
                 correction?.let { target ->
                     OutlinedButton(
                         onClick = { navController.openPronunciation(target, LESSON_CORRECTION_ROUTE) },

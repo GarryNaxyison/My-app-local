@@ -3519,7 +3519,7 @@ func (s *sqliteStore) getLearnedWords(telegramID int64) ([]learnedWordEntry, err
 }
 
 func (s *sqliteStore) getPhrasebookEntries(telegramID int64) ([]phrasebookEntry, error) {
-	rows, err := s.db.Query(`SELECT id, phrase, translation, note, source, language, created_at FROM phrasebook_entries WHERE telegram_id = ? ORDER BY created_at DESC LIMIT 80`, telegramID)
+	rows, err := s.db.Query(`SELECT id, phrase, translation, note, source, language, created_at FROM phrasebook_entries WHERE telegram_id = ? ORDER BY created_at DESC LIMIT ?`, telegramID, phrasebookLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -3635,7 +3635,10 @@ func saveNavigationLayoutTx(tx *sql.Tx, telegramID int64, layout navigationLayou
 	return err
 }
 
-func (s *sqliteStore) addPhrasebookEntry(telegramID int64, entry phrasebookEntry) ([]phrasebookEntry, error) {
+func (s *sqliteStore) addPhrasebookEntry(telegramID int64, entry phrasebookEntry, keepExisting bool) ([]phrasebookEntry, error) {
+	if err := entry.ensureID(); err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	entries := normalizePhrasebookEntries([]phrasebookEntry{entry}, "en", now)
 	if len(entries) == 0 {
@@ -3647,7 +3650,34 @@ func (s *sqliteStore) addPhrasebookEntry(telegramID int64, entry phrasebookEntry
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM phrasebook_entries WHERE telegram_id = ? AND lower(phrase) = lower(?)`, telegramID, entry.Phrase); err != nil {
+	if keepExisting {
+		count := 0
+		rows, err := tx.Query("SELECT phrase FROM phrasebook_entries WHERE telegram_id = ? ORDER BY created_at DESC LIMIT ?", telegramID, phrasebookLimit)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			count++
+			var phrase string
+			if err := rows.Scan(&phrase); err != nil {
+				return nil, err
+			}
+			if strings.EqualFold(phrase, entry.Phrase) {
+				rows.Close()
+				if err := tx.Commit(); err != nil {
+					return nil, err
+				}
+				return s.getPhrasebookEntries(telegramID)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if count >= phrasebookLimit {
+			return nil, errPhrasebookFull
+		}
+	} else if _, err := tx.Exec(`DELETE FROM phrasebook_entries WHERE telegram_id = ? AND lower(phrase) = lower(?)`, telegramID, entry.Phrase); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO phrasebook_entries (telegram_id, id, phrase, translation, note, source, language, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

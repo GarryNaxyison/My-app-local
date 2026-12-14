@@ -8,6 +8,17 @@ import org.junit.Test
 import ru.neriva.app.data.api.*
 
 class VoiceRequestTest {
+    @Test fun notesKeepFullPhrasesEvenWhenPronunciationTargetsAreShortened() = runBlocking {
+        val vm = PracticeChatState()
+        val phrase = "Long sentence. ".repeat(14).trim()
+        vm.input.value = "Unrelated draft"
+        vm.sendText { PracticeMessage(message = "Reply", correctionAudioText = phrase, questionAudioText = " Ready? ") }
+        assertEquals(listOf(phrase, "Ready?"), vm.messages.value.last().suggestions)
+        assertTrue(vm.messages.value.first().suggestions.isEmpty())
+        assertEquals(listOf("Hello"), noteSuggestions(" Hello ", "HELLO", " "))
+        assertTrue(noteSuggestions(null, "  ").isEmpty())
+    }
+
     @Test fun practiceTargetsStayWithTheirOwnReplyAndNeverUseTheDraft() = runBlocking {
         val vm = PracticeChatState()
         vm.input.value = "My original answer"

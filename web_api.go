@@ -210,6 +210,7 @@ func (api *webAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/words/pronunciation", api.handleWordPronunciation)
 	mux.HandleFunc("/api/vocabulary", api.handleVocabulary)
 	mux.HandleFunc("/api/phrasebook", api.handlePhrasebook)
+	mux.HandleFunc("/api/phrasebook/suggestion", api.handlePhrasebook)
 	mux.HandleFunc("/api/bug-report", api.handleBugReport)
 	mux.HandleFunc("/api/word-game/next", api.handleWordGameNext)
 	mux.HandleFunc("/api/word-game/answer", api.handleWordGameAnswer)
@@ -219,7 +220,7 @@ func (api *webAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/learning-reviews", api.handleLearningReviews)
 	mux.HandleFunc("/api/offline-reviews", api.handleOfflineReviewSync)
 	mux.HandleFunc("/api/learning-events", api.handleLearningEvent)
-    mux.HandleFunc("/api/android/travel-events", api.handleLearningEvent)
+	mux.HandleFunc("/api/android/travel-events", api.handleLearningEvent)
 	mux.HandleFunc("/api/android/lesson-events", api.handleLearningEvent)
 	mux.HandleFunc("/api/mistakes/practice/start", api.handleMistakePracticeStart)
 	mux.HandleFunc("/api/mistakes/practice/answer", api.handleMistakePracticeAnswer)
@@ -2707,6 +2708,10 @@ func (api *webAPI) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (api *webAPI) handlePhrasebook(w http.ResponseWriter, r *http.Request) {
+	suggestion := r.URL.Path == "/api/phrasebook/suggestion"
+	if suggestion && !allowMethod(w, r, http.MethodPost) {
+		return
+	}
 	user, err := api.currentUser(w, r)
 	if err != nil {
 		api.writeCurrentUserError(w, err)
@@ -2719,6 +2724,24 @@ func (api *webAPI) handlePhrasebook(w http.ResponseWriter, r *http.Request) {
 		var req phrasebookEntry
 		if !decodeJSONRequest(w, r, &req) {
 			return
+		}
+		if suggestion {
+			phrase := strings.TrimSpace(req.Phrase)
+			if phrase == "" || len([]rune(phrase)) > 500 || (req.Source != "lesson" && req.Source != "practice") {
+				writeAPIError(w, 400, "Invalid phrase suggestion.")
+				return
+			}
+			for _, item := range user.Phrasebook {
+				if strings.EqualFold(item.Phrase, phrase) {
+					writeJSON(w, 200, map[string]any{"items": user.Phrasebook})
+					return
+				}
+			}
+			if len(user.Phrasebook) >= phrasebookLimit {
+				writeAPIError(w, http.StatusConflict, "Phrasebook full.")
+				return
+			}
+			req = phrasebookEntry{Phrase: phrase, Source: req.Source, Translation: strings.TrimSpace(req.Translation)}
 		}
 		if strings.TrimSpace(req.Language) == "" {
 			req.Language = user.LearningLanguage
@@ -2741,7 +2764,11 @@ func (api *webAPI) handlePhrasebook(w http.ResponseWriter, r *http.Request) {
 				log.Printf("phrasebook auto-translate: %v", err)
 			}
 		}
-		items, err := api.bot.store.addPhrasebookEntry(user.TelegramID, req)
+		items, err := api.bot.store.addPhrasebookEntry(user.TelegramID, req, suggestion)
+		if errors.Is(err, errPhrasebookFull) {
+			writeAPIError(w, http.StatusConflict, "Phrasebook full.")
+			return
+		}
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, err.Error())
 			return

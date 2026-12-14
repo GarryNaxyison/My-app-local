@@ -990,4 +990,6 @@
     <string name="practice_repeat_model">Повторить образец</string>
     <string name="practice_repeat_question">Повторить вопрос</string>
     <string name="practice_return_chat">Вернуться к диалогу</string>
+    <string name="note_choose_phrase">Нажмите на фразу, чтобы сохранить её. Существующие заметки не изменятся.</string>
+    <string name="note_full">В заметках уже 80 фраз. Удалите одну, чтобы добавить новую.</string>
 </resources>

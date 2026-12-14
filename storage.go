@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -28,6 +30,22 @@ type learnedWordEntry struct {
 	ReviewCorrectCount   int       `json:"review_correct_count,omitempty"`
 	SpellingCorrectCount int       `json:"spelling_correct_count,omitempty"`
 	LearnedAt            time.Time `json:"learned_at"`
+}
+
+const phrasebookLimit = 80
+
+var errPhrasebookFull = errors.New("phrasebook full")
+
+func (entry *phrasebookEntry) ensureID() error {
+	if strings.TrimSpace(entry.ID) != "" {
+		return nil
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return err
+	}
+	entry.ID = "phrase-" + hex.EncodeToString(id[:])
+	return nil
 }
 
 type phrasebookEntry struct {
@@ -200,7 +218,7 @@ type store interface {
 	addLearnedWord(telegramID int64, word vocabWord) (bool, int, error)
 	markWordGameCorrect(telegramID int64, wordID string) error
 	markSpellingCorrect(telegramID int64, wordID string) error
-	addPhrasebookEntry(telegramID int64, entry phrasebookEntry) ([]phrasebookEntry, error)
+	addPhrasebookEntry(telegramID int64, entry phrasebookEntry, keepExisting bool) ([]phrasebookEntry, error)
 	removePhrasebookEntry(telegramID int64, id string) ([]phrasebookEntry, error)
 	extendPremium(telegramID int64, chargeID string, duration time.Duration, tier string) (time.Time, error)
 	addMistakes(telegramID int64, language string, entries []mistakeEntry) error
@@ -708,14 +726,33 @@ func (s *jsonStore) markSpellingCorrect(telegramID int64, wordID string) error {
 	})
 }
 
-func (s *jsonStore) addPhrasebookEntry(telegramID int64, entry phrasebookEntry) ([]phrasebookEntry, error) {
+func (s *jsonStore) addPhrasebookEntry(telegramID int64, entry phrasebookEntry, keepExisting bool) ([]phrasebookEntry, error) {
+	if err := entry.ensureID(); err != nil {
+		return nil, err
+	}
+	full := false
 	var result []phrasebookEntry
 	err := s.update(telegramID, func(user *userState) {
 		now := time.Now().UTC()
+		if keepExisting {
+			for _, item := range user.Phrasebook {
+				if strings.EqualFold(item.Phrase, entry.Phrase) {
+					result = append([]phrasebookEntry(nil), user.Phrasebook...)
+					return
+				}
+			}
+			if len(user.Phrasebook) >= phrasebookLimit {
+				full = true
+				return
+			}
+		}
 		user.Phrasebook = append([]phrasebookEntry{entry}, user.Phrasebook...)
 		user.Phrasebook = normalizePhrasebookEntries(user.Phrasebook, user.LearningLanguage, now)
 		result = append([]phrasebookEntry(nil), user.Phrasebook...)
 	})
+	if err == nil && full {
+		return nil, errPhrasebookFull
+	}
 	return result, err
 }
 
@@ -1845,7 +1882,7 @@ func normalizePhrasebookEntries(items []phrasebookEntry, fallbackLanguage string
 			item.CreatedAt = now.UTC()
 		}
 		result = append(result, item)
-		if len(result) >= 80 {
+		if len(result) >= phrasebookLimit {
 			break
 		}
 	}

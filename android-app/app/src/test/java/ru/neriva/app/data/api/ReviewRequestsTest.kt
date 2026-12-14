@@ -25,6 +25,7 @@ class ReviewRequestsTest {
         request.body?.writeTo(buffer)
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
         val response = when (request.url.encodedPath) {
+            "/api/phrasebook/suggestion" -> """{"items":[{"id":"kept","phrase":"Ready?","note":"Mine"}]}"""
             "/api/practice/text-questions" -> """{"scenario":"Meet a friend","questions":["When?","Where?"],"words":[]}"""
             "/api/lesson/answer" -> """{"feedback":"Good","transcript":"Hello","from_voice":true,"correction_audio_text":"Read this"}"""
             "/api/practice" -> """{"reply":"Checked","transcript":"Hi","correction_audio_text":"Hello!","question_audio_text":"Ready?"}"""
@@ -104,6 +105,12 @@ class ReviewRequestsTest {
         } finally {
             file.delete()
         }
+    }
+
+    @Test fun saveSuggestionOnlySendsTheSelectedPhraseAndSource() = runBlocking {
+        val response = api.saveSuggestion(PhraseSuggestion("Ready?", "practice"))
+        assertEquals("Mine", response.items?.single()?.note)
+        assertEquals("""POST /api/phrasebook/suggestion {"phrase":"Ready?","source":"practice"}""", requests.single())
     }
 
     @Test fun voicePracticeAndToolSendOnlyTheRecording() = runBlocking {

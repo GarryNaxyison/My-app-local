@@ -159,12 +159,14 @@ class MistakesRepository(private val api: NerivaApi) {
 
 interface PhrasebookRemoteDataSource {
     suspend fun getPhrasebook(): PhrasebookResponse
+    suspend fun saveSuggestion(request: PhraseSuggestion): PhrasebookResponse
     suspend fun savePhrase(request: PhraseSaveRequest): OkResponse
     suspend fun deletePhrase(id: String): OkResponse
 }
 
 class NerivaPhrasebookRemoteDataSource(private val api: NerivaApi) : PhrasebookRemoteDataSource {
     override suspend fun getPhrasebook(): PhrasebookResponse = api.getPhrasebook()
+    override suspend fun saveSuggestion(request: PhraseSuggestion) = api.saveSuggestion(request)
     override suspend fun savePhrase(request: PhraseSaveRequest): OkResponse = api.savePhrase(request)
     override suspend fun deletePhrase(id: String): OkResponse = api.deletePhrase(id)
 }
@@ -173,6 +175,14 @@ class PhrasebookRepository(
     private val remote: PhrasebookRemoteDataSource,
     private val dao: PhrasebookDao,
 ) {
+    suspend fun saveSuggestion(phrase: String, source: String) {
+        val request = PhraseSuggestion(phrase.trim(), source)
+        require(request.phrase.isNotEmpty() && source in setOf("lesson", "practice"))
+        val items = remote.saveSuggestion(request).items.orEmpty()
+        check(items.any { it.id.isNotBlank() && it.phrase.equals(request.phrase, ignoreCase = true) })
+        dao.replaceAll(items.map { it.toEntity() })
+    }
+
     suspend fun getCached(): List<PhrasebookEntity> = dao.getAll()
 
     suspend fun refresh() {

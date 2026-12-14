@@ -96,6 +96,9 @@ fun PracticeScreen(navController: androidx.navigation.NavHostController) {
                                 Text(if (isUser) stringResource(R.string.you) else stringResource(R.string.ai_tutor), style = MaterialTheme.typography.labelMedium)
                                 Text(line.text, style = MaterialTheme.typography.bodyMedium)
                                 val canPractise = !loading && !isRecording && chat.clip == null
+                                if (line.suggestions.isNotEmpty()) {
+                                    PhraseNoteButton(line.suggestions, "practice", canPractise)
+                                }
                                 line.modelPhrase?.let { target ->
                                     OutlinedButton(enabled = canPractise, onClick = { practise(target) }) {
                                         Text(stringResource(R.string.practice_repeat_model))

@@ -993,4 +993,6 @@
     <string name="practice_repeat_model">Practise the example</string>
     <string name="practice_repeat_question">Practise the question</string>
     <string name="practice_return_chat">Back to conversation</string>
+    <string name="note_choose_phrase">Tap a phrase to save it. Existing notes stay unchanged.</string>
+    <string name="note_full">You have 80 saved phrases. Delete one to add another.</string>
 </resources>

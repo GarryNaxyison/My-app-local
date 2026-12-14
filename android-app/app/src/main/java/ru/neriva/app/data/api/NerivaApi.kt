@@ -166,6 +166,9 @@ interface NerivaApi {
     @GET("api/phrasebook")
     suspend fun getPhrasebook(): PhrasebookResponse
 
+    @POST("api/phrasebook/suggestion")
+    suspend fun saveSuggestion(@Body body: PhraseSuggestion): PhrasebookResponse
+
     @POST("api/phrasebook")
     suspend fun savePhrase(@Body body: PhraseSaveRequest): OkResponse
 
@@ -331,6 +334,9 @@ data class TranslateRequest(
     @kotlinx.serialization.SerialName("source_language") val sourceLanguage: String? = null,
     @kotlinx.serialization.SerialName("target_language") val targetLanguage: String? = null,
 )
+
+@kotlinx.serialization.Serializable
+data class PhraseSuggestion(val phrase: String, val source: String)
 
 @kotlinx.serialization.Serializable
 data class PhraseSaveRequest(

@@ -49,6 +49,7 @@ internal data class ChatLine(
     val text: String,
     val modelPhrase: String? = null,
     val question: String? = null,
+    val suggestions: List<String> = emptyList(),
 )
 
 internal class PracticeChatState : VoiceRequestState() {
@@ -60,7 +61,8 @@ internal class PracticeChatState : VoiceRequestState() {
         val reply = requireNotNull(response.message?.trim()?.takeIf(String::isNotEmpty))
         val model = pronunciationTarget(response.correctionAudioText)
         val question = pronunciationTarget(response.questionAudioText)?.takeUnless { it == model }
-        messages.value = messages.value + listOf(ChatLine("user", text), ChatLine("ai", reply, model, question))
+        val suggestions = noteSuggestions(response.correctionAudioText, response.questionAudioText)
+        messages.value = messages.value + listOf(ChatLine("user", text), ChatLine("ai", reply, model, question, suggestions))
         profile = response.user ?: profile
     }
 

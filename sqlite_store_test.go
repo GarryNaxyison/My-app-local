@@ -231,7 +231,7 @@ func TestSQLiteResetLearningStatePreservesAccountAndCommercialData(t *testing.T)
 	if err := store.addMistakes(userID, "en", []mistakeEntry{{Word: "helo", Language: "en", Correction: "hello", AddedAt: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.addPhrasebookEntry(userID, phrasebookEntry{Phrase: "Hello there", Translation: "Привет", Source: "manual", Language: "en"}); err != nil {
+	if _, err := store.addPhrasebookEntry(userID, phrasebookEntry{Phrase: "Hello there", Translation: "Привет", Source: "manual", Language: "en"}, false); err != nil {
 		t.Fatal(err)
 	}
 	now := formatDBTime(time.Now().UTC())

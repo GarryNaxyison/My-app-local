@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import ru.neriva.app.data.api.OkResponse
+import ru.neriva.app.data.api.PhraseSuggestion
 import ru.neriva.app.data.api.PhraseSaveRequest
 import ru.neriva.app.data.api.PhrasebookResponse
 import ru.neriva.app.data.db.PhrasebookDao
@@ -13,6 +14,16 @@ import ru.neriva.app.data.db.PhrasebookEntity
 import ru.neriva.app.data.model.PhrasebookItem
 
 class PhrasebookRepositoryTest {
+    @Test fun suggestionRequiresConfirmationBeforeChangingTheCache() = runBlocking {
+        val dao = FakePhrasebookDao()
+        val remote = FakePhrasebookRemote(listOf(PhrasebookItem(id = "old", phrase = "Hi", note = "Personal")))
+        val repo = PhrasebookRepository(remote, dao)
+        repo.saveSuggestion(" HI ", "practice")
+        remote.items = emptyList()
+        check(runCatching { repo.saveSuggestion("Other", "lesson") }.isFailure)
+        assertEquals("Personal", dao.getAll().single().note)
+    }
+
     @Test
     fun refreshReplacesCachedItemsWithServerItems() = runBlocking {
         val dao = FakePhrasebookDao(
@@ -64,6 +75,8 @@ private class FakePhrasebookRemote(
 ) : PhrasebookRemoteDataSource {
     var savedRequest: PhraseSaveRequest? = null
     var deletedId: String? = null
+
+    override suspend fun saveSuggestion(request: PhraseSuggestion) = PhrasebookResponse(items)
 
     override suspend fun getPhrasebook(): PhrasebookResponse = PhrasebookResponse(items)
 

@@ -1102,6 +1102,70 @@ func TestPronunciationCheckRequiresPremiumBeforeProviderCall(t *testing.T) {
 	}
 }
 
+func TestPhrasebookSuggestionAtCapacity(t *testing.T) {
+	api, sqlite, cookie := newTestWebAPI(t)
+	js, err := newJSONStore(filepath.Join(t.TempDir(), "users.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []store{sqlite, js} {
+		if _, err := s.getOrCreateUser(-42, "tester"); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 80; i++ {
+			if _, err := s.addPhrasebookEntry(-42, phrasebookEntry{Phrase: "Слово " + strconv.Itoa(i), Note: "Personal"}, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		items, err := s.addPhrasebookEntry(-42, phrasebookEntry{Phrase: "СЛОВО 0"}, true)
+		if err != nil || len(items) != 80 || items[79].Note != "Personal" {
+			t.Fatalf("%T duplicate size=%d err=%v", s, len(items), err)
+		}
+		seen := make(map[string]bool)
+		for _, item := range items {
+			if item.ID == "" || seen[item.ID] || item.Note != "Personal" {
+				t.Fatal("missing or duplicate ID, or note replaced")
+			}
+			seen[item.ID] = true
+		}
+		if _, err := s.addPhrasebookEntry(-42, phrasebookEntry{Phrase: "Overflow"}, true); !errors.Is(err, errPhrasebookFull) {
+			t.Fatal("expected full phrasebook")
+		}
+	}
+	status, _ := requestJSONRaw(t, api, cookie, "POST", "/api/phrasebook/suggestion", map[string]any{"phrase": "Overflow", "source": "practice", "translation": "x"})
+	if status != 409 {
+		t.Fatalf("status %d", status)
+	}
+}
+
+func TestWebPhrasebookSuggestionPreservesNotes(t *testing.T) {
+	api, _, cookie := newTestWebAPI(t)
+	const path = "/api/phrasebook/suggestion"
+	post := func(path string, body map[string]any) map[string]any {
+		t.Helper()
+		return requestJSON(t, api, cookie, http.MethodPost, path, body)["items"].([]any)[0].(map[string]any)
+	}
+	original := post("/api/phrasebook", map[string]any{"phrase": "Good morning", "translation": "Доброе утро", "note": "Personal", "source": "manual"})
+	duplicate := post(path, map[string]any{"phrase": "  GOOD morning ", "source": "practice"})
+	if duplicate["id"] != original["id"] || duplicate["note"] != "Personal" || duplicate["translation"] != "Доброе утро" {
+		t.Fatal(duplicate)
+	}
+	added := post(path, map[string]any{"phrase": " Where? ", "translation": "Где?", "source": "lesson", "id": original["id"]})
+	if added["phrase"] != "Where?" || added["source"] != "lesson" || added["id"] == original["id"] {
+		t.Fatal(added)
+	}
+	for _, phrase := range []string{"  ", strings.Repeat("a", 501)} {
+		status, _ := requestJSONRaw(t, api, cookie, http.MethodPost, path, map[string]any{"phrase": phrase, "source": "lesson"})
+		if status != 400 {
+			t.Fatalf("status %d", status)
+		}
+	}
+	updated := post("/api/phrasebook", map[string]any{"phrase": "Good morning", "translation": "Updated"})
+	if updated["translation"] != "Updated" {
+		t.Fatal(updated)
+	}
+}
+
 func TestWebPhrasebookPersistsInStoreAndSession(t *testing.T) {
 	api, store, cookie := newTestWebAPI(t)
 	saved := requestJSON(t, api, cookie, http.MethodPost, "/api/phrasebook", map[string]any{
