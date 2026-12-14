@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"maps"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -55,6 +58,40 @@ func (s *jsonStore) syncOfflineReviews(userID int64, ids []string) (int, error) 
 	return count, nil
 }
 
+type offlineReviewAttempt struct {
+	ID         string `json:"id"`
+	CardID     string `json:"card_id"`
+	Remembered *bool  `json:"remembered"`
+}
+
+var offlineCardDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+func (s *sqliteStore) saveOfflineAttempts(ctx context.Context, userID int64, attempts []offlineReviewAttempt) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, a := range attempts {
+		result, err := tx.ExecContext(ctx, `INSERT INTO offline_review_attempts(telegram_id,attempt_id,card_id,remembered)
+            VALUES(?,?,?,?) ON CONFLICT(telegram_id,attempt_id) DO NOTHING`, userID, a.ID, a.CardID, *a.Remembered)
+		if err != nil {
+			return err
+		}
+		added, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if added > 0 && *a.Remembered {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO offline_reviews(telegram_id,card_id)
+				VALUES (?,?) ON CONFLICT(telegram_id,card_id) DO NOTHING`, userID, a.CardID); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
 func (api *webAPI) handleOfflineReviewSync(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
@@ -65,10 +102,50 @@ func (api *webAPI) handleOfflineReviewSync(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		CardIDs []string `json:"card_ids"`
+		CardIDs  []string               `json:"card_ids"`
+		Owner    string                 `json:"owner"`
+		Attempts []offlineReviewAttempt `json:"attempts"`
 	}
 	if !decodeJSONRequest(w, r, &req) {
 		return
+	}
+	if req.Owner != "" || req.Attempts != nil {
+		s, ok := api.bot.store.(*sqliteStore)
+		if !ok {
+			writeAPIError(w, 503, "Offline sync unavailable.")
+			return
+		}
+		account, found, err := s.getWebAccountByUserID(user.TelegramID)
+		if err != nil || !found {
+			writeAPIError(w, 503, "Offline sync unavailable.")
+			return
+		}
+		owner := account.Login
+		if !account.PasswordSet {
+			owner = strconv.FormatInt(user.TelegramID, 10)
+		}
+		if req.Owner == "" || req.Owner != owner {
+			writeAPIError(w, 409, "Offline account changed.")
+			return
+		}
+		if req.Attempts != nil {
+			if len(req.Attempts) > 100 || len(req.CardIDs) != 0 {
+				writeAPIError(w, 400, "Invalid attempt batch.")
+				return
+			}
+			for _, a := range req.Attempts {
+				if !learningEventID.MatchString(a.ID) || !offlineCardDigest.MatchString(a.CardID) || a.Remembered == nil {
+					writeAPIError(w, 400, "Invalid offline attempt.")
+					return
+				}
+			}
+			if err := s.saveOfflineAttempts(r.Context(), user.TelegramID, req.Attempts); err != nil {
+				writeAPIError(w, 500, "Could not sync attempts.")
+				return
+			}
+			writeJSON(w, 200, map[string]int{"accepted": len(req.Attempts)})
+			return
+		}
 	}
 	if len(req.CardIDs) > 100 {
 		writeAPIError(w, http.StatusBadRequest, "Too many cards.")

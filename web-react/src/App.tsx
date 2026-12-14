@@ -5631,7 +5631,7 @@ function ViewRenderer(props: ViewRendererProps) {
   if (props.activeView === "level") return <LevelView {...props} />;
   if (props.activeView === "vocabulary") return <VocabularyView {...props} />;
   if (props.activeView === "phrasebook") return <PhrasebookView {...props} />;
-  if (props.activeView === "offline") return <OfflineDecksView {...props} />;
+  if (props.activeView === "offline") return <OfflineDecksView key={props.session.account?.login || props.user.telegram_account?.id} {...props} />;
   if (props.activeView === "mistakes") return <MistakesView {...props} />;
   if (props.activeView === "leaderboard") return <LeaderboardView {...props} />;
   if (props.activeView === "premium") return <PremiumView {...props} />;
@@ -7239,9 +7239,12 @@ function formatOfflineDeckTxt(deck: OfflineDeckItem[], copy: (key: string, fallb
 
 function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, loadMistakes, busy, copy, session, user }: ViewRendererProps) {
   const owner = asText(session.account?.login || user.telegram_account?.id);
+  const deckKey = `poliglot-offline-deck-v2:${owner}`;
   const [deck, setDeck] = useState<OfflineDeckItem[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem("poliglot-offline-deck-v2") || "[]") as OfflineDeckItem[];
+      if (!owner) return [];
+      const saved = JSON.parse(localStorage.getItem(deckKey) || "[]");
+      return Array.isArray(saved) ? saved : [];
     } catch {
       return [];
     }
@@ -7268,13 +7271,13 @@ function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, lo
     const next = buildOfflineDeck(nextVocabulary.length ? nextVocabulary : vocabulary, nextMistakes.length ? nextMistakes : mistakes, phrasebook);
     setDeck(next);
     saveOfflineCards(owner, next);
-    localStorage.setItem("poliglot-offline-deck-v2", JSON.stringify(next));
+    if (owner) localStorage.setItem(deckKey, JSON.stringify(next));
   };
   const removeDeckItem = (itemId: string) => {
     const next = sourceDeck.filter((item) => item.id !== itemId);
     setDeck(next);
     saveOfflineCards(owner, next, true);
-    localStorage.setItem("poliglot-offline-deck-v2", JSON.stringify(next));
+    if (owner) localStorage.setItem(deckKey, JSON.stringify(next));
   };
   const downloadDeck = (format: "txt" | "json") => {
     const exportDeck = visibleDeck;

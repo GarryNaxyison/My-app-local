@@ -1167,6 +1167,86 @@ test("practice with pasted text checks the learner answer in context", async ({ 
   await expect(panel.getByRole("button", { name: /главную мысль|main idea/ })).toBeVisible();
 });
 
+test("offline attempts survive reload, failed sync and replay", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("offline-fixture")) {
+      localStorage.setItem("offline-fixture", "1");
+      localStorage.setItem("neriva-offline-owner", "demor22");
+      localStorage.setItem("neriva-offline-cards:demor22", JSON.stringify([{ id: "private-id", title: "Train", answer: "Поезд" }]));
+    }
+    if (!sessionStorage.getItem("reconnected")) Object.defineProperty(navigator, "onLine", { value: false });
+  });
+  await page.route("**/api/session", route => route.abort());
+  await page.goto("/app/");
+  const deck = page.locator(".offline-review");
+  for (const choice of [/Повторить позже|Review later/, /Вспомнил|I remembered/]) {
+    await deck.getByRole("button", {name: /Показать ответ|Show answer/}).click();
+    await deck.getByRole("button", {name: choice}).click();
+    await page.reload();
+  }
+  await expect(deck).toContainText(/(синхронизации|Pending sync).*2/i);
+  const batches: string[] = [];
+  await page.route("**/api/offline-reviews", route => {
+    const body = route.request().postDataJSON();
+    if (!body.attempts) return route.fulfill({json:{synced: 1}});
+    expect(body.owner).toBe("demor22");
+    expect(JSON.stringify(body)).not.toContain("private-id");
+    expect(body.attempts.map((item: { remembered: boolean }) => item.remembered).sort()).toEqual([false,true]);
+    expect(body.attempts[0].card_id).toMatch(/^[a-f0-9]{64}$/);
+    expect(body.attempts[0].id).not.toBe(body.attempts[1].id);
+    batches.push(JSON.stringify(body));
+    return batches.length === 1 ? route.abort() : route.fulfill({json:{accepted:2}});
+  });
+  await page.evaluate(() => sessionStorage.setItem("reconnected","1"));
+  await page.unroute("**/api/session");
+  await page.route("**/api/session", route => route.fulfill({ json: sessionPayload }));
+  await page.reload();
+  await expect.poll(() => batches.length).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => batches.length).toBe(2);
+  expect(batches[1]).toBe(batches[0]);
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("neriva-offline-attempt:demor22:")).length)).toBe(0);
+});
+
+test("offline attempts send only the current account in bounded batches", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("neriva-offline-cards:demor22", "[]");
+    for (let i = 0; i < 102; i++) {
+      const id = crypto.randomUUID();
+      const owner = i === 101 ? "another" : "demor22";
+      localStorage.setItem("neriva-offline-attempt:" + owner + ":" + id, JSON.stringify({id, card: "card", remembered: false}));
+    }
+  });
+  const sizes: number[] = [];
+  await page.route("**/api/offline-reviews", route => {
+    const { owner, attempts } = route.request().postDataJSON();
+    expect(owner).toBe("demor22");
+    sizes.push(attempts.length);
+    return route.fulfill({ json: sizes.length === 1 ? {accepted: 100} : {synced: 0} });
+  });
+  await page.goto("/app/");
+  await expect.poll(() => sizes).toEqual([100,1]);
+  const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("neriva-offline-attempt:")));
+  expect(keys.filter(k => k.includes(":another:"))).toHaveLength(1);
+  expect(keys.filter(k => k.includes(":demor22:"))).toHaveLength(1);
+});
+
+test("offline deck closes when another tab signs out", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("neriva-offline-owner", "demor22");
+    localStorage.setItem("neriva-offline-cards:demor22", JSON.stringify([{ id: "item", title: "Train", answer: "Поезд" }]));
+    Object.defineProperty(navigator, "onLine", { value: false });
+  });
+  await page.route("**/api/session", route => route.abort());
+  await page.goto("/app/");
+  await expect(page.locator(".offline-review")).toContainText("Train");
+  await page.evaluate(() => {
+    localStorage.removeItem("neriva-offline-owner");
+    window.dispatchEvent(new StorageEvent("storage", { key: "neriva-offline-owner", newValue: null }));
+  });
+  await expect(page.locator(".offline-review")).toHaveCount(0, { timeout: 1500 });
+});
+
 test("saved offline marks sync on sign-in without sending another account's marks", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("neriva-offline-reviewed:demor22", JSON.stringify(["card-a"]));
@@ -3248,7 +3328,8 @@ test("offline deck has no grouping tabs and paginates the mixed deck by 10", asy
       ...notes,
       { id: "offline-mistake-1", title: "Downloaded mistake", answer: "correction", example: "mistake", source: "mistakes" },
     ];
-    localStorage.setItem("poliglot-offline-deck-v2", JSON.stringify(mixedDeck));
+    localStorage.setItem("poliglot-offline-deck-v2", JSON.stringify([{...notes[0], title: "Unowned card"}]));
+    localStorage.setItem("poliglot-offline-deck-v2:demor22", JSON.stringify(mixedDeck));
   });
 
   await page.goto("/app/?view=offline");
@@ -3288,7 +3369,7 @@ test("offline deck has no grouping tabs and paginates the mixed deck by 10", asy
   await expect(page.getByText(/1\/2/)).toBeVisible();
   await expect
     .poll(() =>
-      page.evaluate(() => JSON.parse(localStorage.getItem("poliglot-offline-deck-v2") || "[]").some((item: { id: string }) => item.id === "offline-note-10")),
+      page.evaluate(() => JSON.parse(localStorage.getItem("poliglot-offline-deck-v2:demor22") || "[]").some((item: { id: string }) => item.id === "offline-note-10")),
     )
     .toBe(false);
 });

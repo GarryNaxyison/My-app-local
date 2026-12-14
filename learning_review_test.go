@@ -238,3 +238,31 @@ func TestMistakeTransferCohortCountsOnlyMaturedCorrections(t *testing.T) {
 		t.Fatalf("unexpected cohort counts: %+v", progress)
 	}
 }
+
+func TestWebOfflineAttempts(t *testing.T) {
+	api, s, cookie := newTestWebAPI(t)
+	card := strings.Repeat("a", 64)
+	first := map[string]any{"id": "11111111-1111-4111-8111-111111111111", "card_id": card, "remembered": true}
+	second := map[string]any{"id": "22222222-2222-4222-8222-222222222222", "card_id": card, "remembered": false}
+	send := func(owner string, want int, attempts ...map[string]any) {
+		t.Helper()
+		status, data := requestJSONRaw(t, api, cookie, "POST", "/api/offline-reviews", map[string]any{"owner": owner, "attempts": attempts})
+		if status != want || (want == 200 && data["accepted"] != float64(len(attempts))) {
+			t.Fatalf("status %d body %v", status, data)
+		}
+	}
+	send("another", 409, first)
+	send("", 409, first)
+	send("tester", 400, first, map[string]any{"id": second["id"], "card_id": card})
+	send("tester", 400, map[string]any{"id": first["id"], "card_id": "private text", "remembered": false})
+	send("tester", 400, make([]map[string]any, 101)...)
+	var count, remembered int
+	if err := s.db.QueryRow("SELECT count(*) FROM offline_review_attempts").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("invalid batch persisted: %d %v", count, err)
+	}
+	send("tester", 200, first, second)
+	send("tester", 200, second, first)
+	if err := s.db.QueryRow("SELECT count(*),sum(remembered) FROM offline_review_attempts WHERE telegram_id=-42 AND card_id=?", card).Scan(&count, &remembered); err != nil || count != 2 || remembered != 1 {
+		t.Fatalf("attempts=%d remembered=%d err=%v", count, remembered, err)
+	}
+}
