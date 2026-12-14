@@ -52,14 +52,44 @@ data class StudyBatch(val owner: String, val attempts: List<StudyAttempt>)
 data class StudyReceipt(val accepted: Int = 0)
 
 @Serializable
+data class TravelEvent(
+    val id: String,
+    @SerialName("attempt_id") val attemptId: String,
+    val stage: String,
+    val owner: String = "",
+)
+
+@Serializable
+data class TravelReceipt(val stored: Boolean = false)
+
+@Serializable
 internal data class StudyState(
+    val tripId: String = "",
+    val tracked: Set<String> = emptySet(),
+    val events: List<TravelEvent> = emptyList(),
     val step: Int = 0,
     val cards: List<StudyCard> = emptyList(),
     val position: Int = 0,
     val pending: List<StudyAttempt> = emptyList(),
 ) {
-    fun answerTravel(choice: String): StudyState =
-        if (travelCards.getOrNull(step)?.title == choice) copy(step = step + 1) else this
+    fun startTrip(restart: Boolean = false): StudyState {
+        if (!restart && (step != 0 || tripId.isNotEmpty())) return this
+        return copy(step = 0, tripId = UUID.randomUUID().toString(), tracked = emptySet())
+            .trackTrip("travel_started")
+    }
+
+    fun trackTrip(stage: String): StudyState {
+        if (tripId.isEmpty() || stage in tracked) return this
+        if (stage != "travel_started" && step != travelCards.size) return this
+        val event = TravelEvent(UUID.randomUUID().toString(), tripId, stage)
+        return copy(tracked = tracked + stage, events = events + event)
+    }
+
+    fun answerTravel(choice: String): StudyState {
+        if (travelCards.getOrNull(step)?.title != choice) return this
+        val next = startTrip().copy(step = step + 1)
+        return if (next.step == travelCards.size) next.trackTrip("travel_completed") else next
+    }
 
     fun withTrip(): StudyState {
         val merged = (travelCards + cards).distinctBy { it.id }
@@ -110,6 +140,16 @@ internal class StudyStore(
         put(key(id), Json.encodeToString(next))
         changes.value++
         return next
+    }
+
+    private val sendingTravel = Mutex()
+
+    suspend fun syncTravel(id: String, send: suspend (TravelEvent) -> Boolean) = sendingTravel.withLock {
+        if (owner != id) return@withLock
+        for (event in read(id).events) {
+            if (owner != id || !send(event.copy(owner = id)) || owner != id) break
+            update(id) { state -> state.copy(events = state.events.filterNot { it.id == event.id }) }
+        }
     }
 
     suspend fun sync(id: String, send: suspend (StudyBatch) -> Int) = sending.withLock {

@@ -77,6 +77,9 @@ interface NerivaApi {
     @POST("api/lesson/answer")
     suspend fun lessonAnswer(@Body body: LessonAnswerRequest): LessonResponse
 
+    @POST("api/android/travel-events")
+    suspend fun travelEvent(@Body event: ru.neriva.app.data.repo.TravelEvent): ru.neriva.app.data.repo.TravelReceipt
+
     @POST("api/offline-reviews")
     suspend fun syncStudy(@Body batch: ru.neriva.app.data.repo.StudyBatch): ru.neriva.app.data.repo.StudyReceipt
 

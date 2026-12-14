@@ -52,12 +52,19 @@ private fun StudyPage(
 @Composable
 internal fun TravelScreen(nav: NavHostController) = StudyPage(nav, R.string.trip_title) { _, state, save ->
     val step = state.step
+    val app = NERIVAApp.instance
+    LaunchedEffect(Unit) {
+        if (step == 0 && state.tripId.isEmpty() && save { it.startTrip() }) app.syncTravel()
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
         LinearProgressIndicator(progress = { step / 3f }, modifier = Modifier.fillMaxWidth())
         val card = travelCards.getOrNull(step)
         if (card == null) {
             Text(stringResource(R.string.trip_done), style = MaterialTheme.typography.headlineSmall)
-            Button(onClick = { nav.navigate(RoleplayScene.RESTAURANT.route) }) { Text(stringResource(R.string.trip_talk)) }
+            Button(onClick = {
+                if (save { it.trackTrip("travel_scene") }) app.syncTravel()
+                nav.navigate(RoleplayScene.RESTAURANT.route)
+            }) { Text(stringResource(R.string.trip_talk)) }
             if (runCatching { state.withTrip() }.isSuccess) {
                 OutlinedButton(onClick = {
                     if (save { it.withTrip() }) nav.navigate(Screen.Offline.route)
@@ -67,7 +74,7 @@ internal fun TravelScreen(nav: NavHostController) = StudyPage(nav, R.string.trip
                 OutlinedButton(onClick = { nav.navigate(Screen.Offline.route) }) { Text(stringResource(R.string.study_choose)) }
             }
             WordCardExport { travelCards.map { VocabularyItem(word = it.title, translation = it.answer) } }
-            TextButton(onClick = { save { it.copy(step = 0) } }) { Text(stringResource(R.string.trip_reset)) }
+            TextButton(onClick = { if (save { it.startTrip(restart = true) }) app.syncTravel() }) { Text(stringResource(R.string.trip_reset)) }
         } else {
             var hint by remember(step) { mutableStateOf(false) }
             val prompts = listOf(R.string.trip_hotel, R.string.trip_train, R.string.trip_food)
@@ -80,7 +87,8 @@ internal fun TravelScreen(nav: NavHostController) = StudyPage(nav, R.string.trip
             Text(card.example.replace(card.title, "____"), style = MaterialTheme.typography.headlineSmall)
             choices[step].forEach { choice ->
                 OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                    if (choice != card.title) hint = true else save { it.answerTravel(choice) }
+                    if (choice != card.title) hint = true
+                    else if (save { it.answerTravel(choice) } && step == travelCards.lastIndex) app.syncTravel()
                 }) { Text(choice) }
             }
             if (hint) Text(card.title + " — " + card.answer)
@@ -105,7 +113,12 @@ internal fun OfflineScreen(nav: NavHostController, localOnly: Boolean = false) =
                     Text((state.position + 1).toString() + " / " + state.cards.size)
                     Text(card.title, style = MaterialTheme.typography.headlineSmall)
                     if (!revealed) {
-                        Button(onClick = { revealed = true }) { Text(stringResource(R.string.study_show)) }
+                        Button(onClick = {
+                            revealed = true
+                            if (card in travelCards && state.step == travelCards.size && "travel_review" !in state.tracked) {
+                                if (save { it.trackTrip("travel_review") } && !localOnly) app.syncTravel()
+                            }
+                        }) { Text(stringResource(R.string.study_show)) }
                     } else {
                         Text(card.answer, style = MaterialTheme.typography.titleLarge)
                         if (card.example.isNotBlank()) Text(card.example)

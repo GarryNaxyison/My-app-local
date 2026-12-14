@@ -118,6 +118,45 @@ func TestOwnerMetrics(t *testing.T) {
 	}
 }
 
+func TestOwnerAndroidTravel(t *testing.T) {
+	api, _, cookie := newTestWebAPI(t)
+	api.cfg.OwnerID = "-42"
+	const attempt = "11111111-1111-4111-8111-111111111111"
+	send := func(path, stage, owner string, seq, want int) {
+		t.Helper()
+		status, _ := requestJSONRaw(t, api, cookie, "POST", path, map[string]any{
+			"id": fmt.Sprintf("aaaaaaaa-1111-4111-8111-%012d", seq), "attempt_id": attempt, "stage": stage, "owner": owner,
+		})
+		if status != want {
+			t.Fatalf("%s status %d", stage, status)
+		}
+	}
+	const path = "/api/android/travel-events"
+	send(path, "lesson_started", "tester", 1, 400)
+	send(path, "travel_started", "other", 2, 409)
+	send(path, "travel_started", "tester", 3, 200)
+	send("/api/learning-events", "travel_completed", "", 4, 200)
+	read := func() map[string]any {
+		routes := requestJSON(t, api, cookie, "GET", "/api/owner/overview", nil)["routes"].(map[string]any)
+		if routes["travel_started"] != 0.0 || routes["travel_completed"] != 0.0 {
+			t.Fatal(routes)
+		}
+		return routes["android"].(map[string]any)
+	}
+	if r := read(); r["travel_started"] != 1.0 || r["travel_completed"] != 0.0 {
+		t.Fatal(r)
+	}
+	send(path, "travel_completed", "tester", 5, 200)
+	send(path, "travel_completed", "tester", 5, 200)
+	send(path, "travel_scene", "tester", 6, 200)
+	send(path, "travel_review", "tester", 7, 200)
+	for _, key := range []string{"travel_started", "travel_completed", "travel_scene", "travel_review"} {
+		if read()[key] != 1.0 {
+			t.Fatal(key)
+		}
+	}
+}
+
 func TestOwnerRouteEvents(t *testing.T) {
 	api, s, cookie := newTestWebAPI(t)
 	api.cfg.OwnerID = "-42"

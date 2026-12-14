@@ -27,7 +27,21 @@ class NERIVAApp : Application() {
     internal lateinit var study: StudyStore
         private set
 
+    internal fun syncTravel() {
+        val owner = study.owner ?: return
+        appScope.launch {
+            try {
+                study.syncTravel(owner) { apiClient.travelEvent(it).stored }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Retry the same event IDs in order on reconnect.
+            }
+        }
+    }
+
     internal fun syncStudy() {
+        syncTravel()
         val owner = study.owner ?: return
         appScope.launch {
             try {

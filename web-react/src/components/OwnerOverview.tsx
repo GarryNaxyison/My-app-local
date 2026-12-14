@@ -16,8 +16,12 @@ type TransferGroup = {
   voice_calls: number; voice_priced: number; voice_credits: number;
 };
 
-type Routes = {
+type TravelCounts = {
   travel_started: number; travel_completed: number; travel_review: number; travel_scene: number;
+};
+
+type Routes = TravelCounts & {
+  android?: TravelCounts;
   lesson_started: number; lesson_completed: number; scenes: Record<string, number>;
 };
 
@@ -98,7 +102,7 @@ function RouteReport({ routes: r }: { routes: Routes }) {
     <div className="owner-tools"><h3>Учебные маршруты</h3><span>Английский · русский интерфейс</span></div>
     <div className="owner-split">
       <section>
-        <h3>Завершили среди начавших</h3>
+        <h3>Завершили среди начавших в вебе</h3>
         <dl className="owner-finance">
           <div><dt>Маршрут «Поездка»</dt><dd>{rate(r.travel_completed, r.travel_started)}</dd></div>
           <div><dt>Обычный урок</dt><dd>{rate(r.lesson_completed, r.lesson_started)}</dd></div>
@@ -117,7 +121,16 @@ function RouteReport({ routes: r }: { routes: Routes }) {
         <p>Число учеников по каждой теме. Переходы из маршрута не учитываются.</p>
       </section>
     </div>
-    <p>За выбранный период в вебе. Ученик учитывается один раз в каждом показателе. Для «Поездки» считаем три верных ответа после открытия маршрута, для урока — проверенный ответ после получения задания. Начало и результат должны попасть в один период.</p>
+    {r.android && <section aria-label="Поездка на Android">
+      <h3>«Поездка» на Android</h3>
+      {r.android.travel_started ? <dl className="owner-finance">
+        <div><dt>Завершили маршрут</dt><dd>{rate(r.android.travel_completed, r.android.travel_started)}</dd></div>
+        <div><dt>Открыли ответ при повторении</dt><dd>{rate(r.android.travel_review, r.android.travel_completed)}</dd></div>
+        <div><dt>Перешли в «Ресторан»</dt><dd>{rate(r.android.travel_scene, r.android.travel_completed)}</dd></div>
+      </dl> : <p>За этот период нет данных о старте маршрута на Android.</p>}
+      <p>Действия без сети попадают в отчёт при синхронизации.</p>
+    </section>}
+    <p>Веб и Android считаются отдельно. Ученик учитывается один раз в каждом показателе. Для «Поездки» считаем три верных ответа после открытия маршрута, для урока — проверенный ответ после получения задания. Начало и результат должны попасть в один период.</p>
   </section>;
 }
 

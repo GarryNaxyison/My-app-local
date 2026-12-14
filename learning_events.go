@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,6 +41,7 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
+		Owner     string `json:"owner"`
 		ID        string `json:"id"`
 		AttemptID string `json:"attempt_id"`
 		Stage     string `json:"stage"`
@@ -68,6 +70,27 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"stored": false})
 		return
 	}
+	surface := "web"
+	if r.URL.Path == "/api/android/travel-events" {
+		if !strings.HasPrefix(input.Stage, "travel_") || input.Format != "" || input.ElapsedMS != 0 {
+			writeAPIError(w, 400, "Invalid route event.")
+			return
+		}
+		account, found, err := storage.getWebAccountByUserID(user.TelegramID)
+		if err != nil || !found {
+			writeAPIError(w, 503, "Account unavailable.")
+			return
+		}
+		owner := account.Login
+		if !account.PasswordSet {
+			owner = strconv.FormatInt(user.TelegramID, 10)
+		}
+		if input.Owner == "" || input.Owner != owner {
+			writeAPIError(w, 409, "Account changed.")
+			return
+		}
+		surface = "android"
+	}
 	if input.Stage == "premium_transfer_shown" || input.Stage == "premium_transfer_clicked" {
 		now := time.Now().UTC()
 		if !api.cfg.PremiumTransferExperiment || user.isPremium(now) {
@@ -92,8 +115,8 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 	// Record eligibility at event time, so later language changes do not rewrite the cohort.
 	pilot := normalizeLearningLanguage(user.LearningLanguage) == "en" && normalizeInterfaceLanguage(user.InterfaceLanguage) == "ru"
 	_, err = storage.db.ExecContext(r.Context(), `INSERT INTO learning_events
-		(telegram_id,event_id,attempt_id,stage,format,elapsed_ms,created_at,travel_pilot) VALUES (?,?,?,?,?,?,?,?)
-		ON CONFLICT(telegram_id,event_id) DO NOTHING`, user.TelegramID, input.ID, input.AttemptID, input.Stage, input.Format, input.ElapsedMS, formatDBTime(time.Now()), pilot)
+		(telegram_id,event_id,attempt_id,stage,format,elapsed_ms,created_at,travel_pilot,surface) VALUES (?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(telegram_id,event_id) DO NOTHING`, user.TelegramID, input.ID, input.AttemptID, input.Stage, input.Format, input.ElapsedMS, formatDBTime(time.Now()), pilot, surface)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "Could not store learning event.")
 		return

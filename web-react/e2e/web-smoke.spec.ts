@@ -3055,7 +3055,11 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
       accounts: 123 + calls++, premium: 8, active: 15, profiles: 208,
       tracking_since: "2026-12-01T11:00:00Z",
       retention: { d1: 1, d1_base: 4, d7: 0, d7_base: 0 },
-      routes: {travel_started:5,travel_completed:3,travel_review:2,travel_scene:1,lesson_started:4,lesson_completed:1,scenes:{hotel:5,work:2}},
+      routes: {
+        android: length === 30
+          ? {travel_started:0,travel_completed:0,travel_review:0,travel_scene:0}
+          : {travel_started:9,travel_completed:7,travel_review:4,travel_scene:3},
+        travel_started:5,travel_completed:3,travel_review:2,travel_scene:1,lesson_started:4,lesson_completed:1,scenes:{hotel:5,work:2}},
       premium_transfer_enabled: false,
       premium_transfer: length === 30 ? [] : [{ variant: "offer", learners: 4, purchasers: 1, shown: 3, clicked: 2, after_click: 1, day_seven_returns: 2,
         free_started: 3, free_completed: 2, voice_calls: 5, voice_priced: 3, voice_credits: 0.125 }],
@@ -3083,6 +3087,8 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await expect(panel).toContainText("0,125");
   await expect(panel).toContainText("3 из 5");
   const routes = panel.getByRole("region", {name:"Учебные маршруты"});
+  const android = routes.getByRole("region", {name:"Поездка на Android"});
+  for (const value of ["7 из 9", "4 из 7", "3 из 7"]) await expect(android).toContainText(value);
   await expect(routes).toContainText("60");
   await expect(routes).toContainText("1 из 4");
   await expect(routes).toContainText("2 из 3");
@@ -3092,6 +3098,8 @@ test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await panel.screenshot({ path: testInfo.outputPath("owner-panel.png"), animations: "disabled", scale: "css" });
   await panel.getByRole("button", {name:"30 дней"}).click();
   await expect(panel.locator("tbody tr")).toHaveCount(30);
+  await expect(android).toContainText("нет данных о старте маршрута");
+  await expect(android).not.toContainText("7 из 9");
   await expect(panel).toContainText("Эксперимент выключен");
   await expect(panel).not.toContainText("С предложением");
   await panel.getByRole("button", {name:"Участники"}).click();

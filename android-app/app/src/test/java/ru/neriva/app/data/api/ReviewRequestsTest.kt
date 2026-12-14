@@ -29,6 +29,7 @@ class ReviewRequestsTest {
             "/api/practice" -> """{"reply":"Checked"}"""
             "/api/pronunciation/start", "/api/shadowing/start",
             "/api/pronunciation/check", "/api/shadowing/answer" -> """{"target":"Read this"}"""
+            "/api/android/travel-events" -> """{"stored":true}"""
             "/api/offline-reviews" -> """{"accepted":1}"""
             "/api/progress" -> """{"user":{"xp":127}}"""
             "/api/mistakes/transfer" -> """{"completed_last_7_days":4}"""
@@ -44,6 +45,12 @@ class ReviewRequestsTest {
     private val api = Retrofit.Builder().baseUrl("https://example.invalid/").client(client)
         .addConverterFactory(wireJson.asConverterFactory(jsonType))
         .build().create(NerivaApi::class.java)
+
+    @Test fun tripUsesDedicatedAndroidEndpoint() = runBlocking {
+        val event = ru.neriva.app.data.repo.TravelEvent("id", "attempt", "travel_scene", "one")
+        assertEquals(true, api.travelEvent(event).stored)
+        assertEquals("""POST /api/android/travel-events {"id":"id","attempt_id":"attempt","stage":"travel_scene","owner":"one"}""", requests.single())
+    }
 
     @Test fun offlineReviewSendsOnlyIdentifiersAndGrade() = runBlocking {
         val batch = StudyBatch("one", listOf(StudyAttempt("attempt", "digest", false)))

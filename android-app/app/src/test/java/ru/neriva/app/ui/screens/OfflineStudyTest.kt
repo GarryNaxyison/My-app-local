@@ -34,6 +34,41 @@ class OfflineStudyTest {
         assertEquals("9-9", words.last().word)
     }
 
+    @Test fun travelEventsReplayInOrderWithoutRepeatingStages() = runBlocking {
+        val s = store()
+        s.activate("one")
+        val start = s.update("one") { it.startTrip().startTrip().answerTravel("menu") }
+        assertEquals(listOf("travel_started"), start.events.map { it.stage })
+        val done = s.update("one") {
+            it.answerTravel("reservation").answerTravel("ticket").answerTravel("menu")
+                .trackTrip("travel_scene").trackTrip("travel_scene").trackTrip("travel_review")
+        }
+        assertEquals(1, done.events.map { it.attemptId }.distinct().size)
+        s.syncTravel("one") { false }
+        val restored = store()
+        val stages = mutableListOf<String>()
+        restored.syncTravel("one") { stages.add(it.stage) }
+        assertEquals(listOf("travel_started","travel_completed","travel_scene","travel_review"), stages)
+        assertTrue(restored.read("one").trackTrip("travel_review").events.isEmpty())
+        val restart = restored.update("one") { it.startTrip(restart = true) }
+        assertNotEquals(start.events.single().attemptId, restart.events.single().attemptId)
+        assertEquals(0, restart.step)
+    }
+
+    @Test fun switchingAccountsDuringDeliveryKeepsTheOriginalTravelEvent() = runBlocking {
+        val s = store()
+        s.activate("one")
+        val original = s.update("one") { it.startTrip() }.events.single()
+        s.syncTravel("one") {
+            assertEquals("one", it.owner)
+            s.activate("two")
+            true
+        }
+        assertTrue(s.read("two").events.isEmpty())
+        s.activate("one")
+        assertEquals(original, s.read("one").events.single())
+    }
+
     private val data = mutableMapOf<String, String>()
     private fun store() = StudyStore(data::get) { key, value ->
         if (value == null) data.remove(key) else data[key] = value
