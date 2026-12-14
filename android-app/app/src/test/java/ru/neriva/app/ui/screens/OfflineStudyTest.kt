@@ -69,6 +69,23 @@ class OfflineStudyTest {
         assertEquals(original, s.read("one").events.single())
     }
 
+    @Test fun catalogChoicesStaySeparateFromTripProgress() = runBlocking {
+        val s = store()
+        s.activate("one")
+        val started = s.update("one") { it.startTrip() }
+        val next = s.update("one") { it.chooseScene(RoleplayScene.JOB_INTERVIEW.id) }
+        assertEquals(started.tripId, next.tripId)
+        assertEquals(started.tracked, next.tracked)
+        val event = next.events.last()
+        assertEquals("roleplay_selected", event.stage)
+        assertEquals("", event.attemptId)
+        assertEquals("job-interview", event.format)
+        assertEquals(next, next.chooseScene(RoleplayScene.JOB_INTERVIEW.id))
+        val sent = mutableListOf<String>()
+        store().syncTravel("one") { sent.add(it.stage) }
+        assertEquals(listOf("travel_started", "roleplay_selected"), sent)
+    }
+
     private val data = mutableMapOf<String, String>()
     private fun store() = StudyStore(data::get) { key, value ->
         if (value == null) data.remove(key) else data[key] = value

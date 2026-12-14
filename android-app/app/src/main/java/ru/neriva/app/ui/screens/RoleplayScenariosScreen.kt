@@ -1,5 +1,6 @@
 package ru.neriva.app.ui.screens
 
+import ru.neriva.app.NERIVAApp
 import ru.neriva.app.R
 
 import androidx.compose.ui.res.stringResource
@@ -40,7 +41,14 @@ fun RoleplayScenariosScreen(navController: androidx.navigation.NavHostController
             items(RoleplayScene.entries, key = { it.id }) { scenario ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { navController.navigate(scenario.route) { launchSingleTop = true } }
+                    onClick = {
+                        val app = NERIVAApp.instance
+                        app.study.owner?.let { owner ->
+                            runCatching { app.study.update(owner) { it.chooseScene(scenario.id) } }
+                                .onSuccess { app.syncTravel() }
+                        }
+                        navController.navigate(scenario.route) { launchSingleTop = true }
+                    }
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(scenario.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))

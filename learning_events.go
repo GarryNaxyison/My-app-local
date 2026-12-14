@@ -72,7 +72,9 @@ func (api *webAPI) handleLearningEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	surface := "web"
 	if r.URL.Path == "/api/android/travel-events" {
-		if !strings.HasPrefix(input.Stage, "travel_") || input.Format != "" || input.ElapsedMS != 0 {
+		trip := strings.HasPrefix(input.Stage, "travel_") && input.Format == ""
+		catalog := input.Stage == "roleplay_selected" && input.AttemptID == ""
+		if (!trip && !catalog) || input.ElapsedMS != 0 {
 			writeAPIError(w, 400, "Invalid route event.")
 			return
 		}

@@ -46,6 +46,12 @@ class ReviewRequestsTest {
         .addConverterFactory(wireJson.asConverterFactory(jsonType))
         .build().create(NerivaApi::class.java)
 
+    @Test fun catalogSendsTopicCodeWithoutTripOrDialogue() = runBlocking {
+        val event = ru.neriva.app.data.repo.TravelEvent("id", "", "roleplay_selected", "one", "doctor")
+        assertEquals(true, api.travelEvent(event).stored)
+        assertEquals("""POST /api/android/travel-events {"id":"id","attempt_id":"","stage":"roleplay_selected","owner":"one","format":"doctor"}""", requests.single())
+    }
+
     @Test fun tripUsesDedicatedAndroidEndpoint() = runBlocking {
         val event = ru.neriva.app.data.repo.TravelEvent("id", "attempt", "travel_scene", "one")
         assertEquals(true, api.travelEvent(event).stored)

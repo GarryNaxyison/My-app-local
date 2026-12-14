@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -57,6 +59,8 @@ data class TravelEvent(
     @SerialName("attempt_id") val attemptId: String,
     val stage: String,
     val owner: String = "",
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val format: String = "",
 )
 
 @Serializable
@@ -76,6 +80,12 @@ internal data class StudyState(
         if (!restart && (step != 0 || tripId.isNotEmpty())) return this
         return copy(step = 0, tripId = UUID.randomUUID().toString(), tracked = emptySet())
             .trackTrip("travel_started")
+    }
+
+    fun chooseScene(topic: String): StudyState {
+        if (events.any { it.stage == "roleplay_selected" && it.format == topic }) return this
+        val event = TravelEvent(UUID.randomUUID().toString(), "", "roleplay_selected", format = topic)
+        return copy(events = events + event)
     }
 
     fun trackTrip(stage: String): StudyState {

@@ -101,16 +101,21 @@ type travelCounts struct {
 	TravelReview    int `json:"travel_review"`
 	TravelScene     int `json:"travel_scene"`
 }
+type androidRoutes struct {
+	travelCounts
+	Scenes map[string]int `json:"scenes"`
+}
+
 type ownerRoutes struct {
 	travelCounts
-	Android         travelCounts   `json:"android"`
+	Android         androidRoutes  `json:"android"`
 	LessonStarted   int            `json:"lesson_started"`
 	LessonCompleted int            `json:"lesson_completed"`
 	Scenes          map[string]int `json:"scenes"`
 }
 
 func readOwnerRoutes(ctx context.Context, tx *sql.Tx, start, end string) (ownerRoutes, error) {
-	r := ownerRoutes{Scenes: map[string]int{}}
+	r := ownerRoutes{Scenes: map[string]int{}, Android: androidRoutes{Scenes: map[string]int{}}}
 	read := func(surface string, counts *travelCounts, started, completed *int) error {
 		return tx.QueryRowContext(ctx, `
  WITH attempts AS (
@@ -138,23 +143,27 @@ func readOwnerRoutes(ctx context.Context, tx *sql.Tx, start, end string) (ownerR
 		return r, err
 	}
 	var unusedStarted, unusedCompleted int
-	if err := read("android", &r.Android, &unusedStarted, &unusedCompleted); err != nil {
+	if err := read("android", &r.Android.travelCounts, &unusedStarted, &unusedCompleted); err != nil {
 		return r, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT format,count(DISTINCT telegram_id) FROM learning_events
- WHERE created_at>=? AND created_at<? AND surface='web' AND travel_pilot=1 AND stage='roleplay_selected'
- GROUP BY format`, start, end)
+	rows, err := tx.QueryContext(ctx, `SELECT surface,format,count(DISTINCT telegram_id) FROM learning_events
+ WHERE created_at>=? AND created_at<? AND surface IN ('web','android') AND travel_pilot=1 AND stage='roleplay_selected'
+ GROUP BY surface,format`, start, end)
 	if err != nil {
 		return r, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var topic string
+		var surface, topic string
 		var learners int
-		if err := rows.Scan(&topic, &learners); err != nil {
+		if err := rows.Scan(&surface, &topic, &learners); err != nil {
 			return r, err
 		}
-		r.Scenes[topic] = learners
+		if surface == "android" {
+			r.Android.Scenes[topic] = learners
+		} else {
+			r.Scenes[topic] = learners
+		}
 	}
 	return r, rows.Err()
 }

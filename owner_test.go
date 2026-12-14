@@ -118,6 +118,32 @@ func TestOwnerMetrics(t *testing.T) {
 	}
 }
 
+func TestOwnerAndroidCatalog(t *testing.T) {
+	api, _, cookie := newTestWebAPI(t)
+	api.cfg.OwnerID = "-42"
+	send := func(seq int, topic, attempt string, want int) {
+		t.Helper()
+		status, _ := requestJSONRaw(t, api, cookie, "POST", "/api/android/travel-events", map[string]any{
+			"id": fmt.Sprintf("bbbbbbbb-1111-4111-8111-%012d", seq), "owner": "tester",
+			"attempt_id": attempt, "stage": "roleplay_selected", "format": topic,
+		})
+		if status != want {
+			t.Fatalf("topic %q got %d want %d", topic, status, want)
+		}
+	}
+	send(1, "free text", "", 400)
+	send(2, "restaurant", "11111111-1111-4111-8111-111111111111", 400)
+	send(3, "hotel", "", 200)
+	send(4, "hotel", "", 200)
+	send(5, "job-interview", "", 200)
+	routes := requestJSON(t, api, cookie, "GET", "/api/owner/overview", nil)["routes"].(map[string]any)
+	android := routes["android"].(map[string]any)
+	topics := android["scenes"].(map[string]any)
+	if len(topics) != 2 || topics["hotel"] != 1.0 || topics["job-interview"] != 1.0 || android["travel_started"] != 0.0 || len(routes["scenes"].(map[string]any)) != 0 {
+		t.Fatal(routes)
+	}
+}
+
 func TestOwnerAndroidTravel(t *testing.T) {
 	api, _, cookie := newTestWebAPI(t)
 	api.cfg.OwnerID = "-42"
