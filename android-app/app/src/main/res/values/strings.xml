@@ -980,4 +980,8 @@
     <string name="lesson_stop">Stop recording</string>
     <string name="lesson_send_audio">Send recording for review</string>
     <string name="lesson_checking">Checking your answer…</string>
+    <string name="lesson_clip_ready">Recording ready · %1$s</string>
+    <string name="lesson_preview">Listen to recording</string>
+    <string name="lesson_stop_preview">Stop playback</string>
+    <string name="lesson_preview_failed">Could not play the recording. Try again or record a new answer.</string>
 </resources>

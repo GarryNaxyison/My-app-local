@@ -977,4 +977,8 @@
     <string name="lesson_stop">Остановить запись</string>
     <string name="lesson_send_audio">Отправить запись на проверку</string>
     <string name="lesson_checking">Проверяем ответ…</string>
+    <string name="lesson_clip_ready">Запись готова · %1$s</string>
+    <string name="lesson_preview">Прослушать запись</string>
+    <string name="lesson_stop_preview">Остановить прослушивание</string>
+    <string name="lesson_preview_failed">Не удалось воспроизвести запись. Попробуйте ещё раз или запишите ответ заново.</string>
 </resources>

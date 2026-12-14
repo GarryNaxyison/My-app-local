@@ -21,7 +21,34 @@ private fun File.hasAudio(): Boolean = inputStream().buffered().use { input ->
     false
 }
 
-internal class LessonSubmission : ViewModel() {
+internal class LessonSubmission(private val player: ClipPlayback = LessonClipPlayer()) : ViewModel() {
+    var previewing by mutableStateOf(false)
+        private set
+    var previewFailed by mutableStateOf(false)
+        private set
+    private var playbackId = 0L
+
+    fun stopPreview() {
+        playbackId++
+        previewing = false
+        player.stop()
+    }
+
+    fun togglePreview() {
+        val file = clip ?: return
+        if (busy || result != null) return
+        if (previewing) return stopPreview()
+        val id = ++playbackId
+        previewFailed = false
+        previewing = true
+        player.play(file) { success ->
+            if (playbackId == id) {
+                stopPreview()
+                previewFailed = !success
+            }
+        }
+    }
+
     var clip by mutableStateOf<File?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -33,6 +60,8 @@ internal class LessonSubmission : ViewModel() {
         private set
 
     fun replaceClip(next: File?) {
+        stopPreview()
+        previewFailed = false
         if (clip != next) clip?.delete()
         clip = next
         error = null
@@ -44,6 +73,7 @@ internal class LessonSubmission : ViewModel() {
 
     internal suspend fun checkAnswer(send: suspend (File?) -> LessonResponse) {
         if (busy || result != null) return
+        stopPreview()
         busy = true
         error = null
         val file = clip
@@ -72,6 +102,6 @@ internal class LessonSubmission : ViewModel() {
     }
 
     override fun onCleared() {
-        clip?.delete()
+        replaceClip(null)
     }
 }
