@@ -152,15 +152,7 @@ func (s *sqliteStore) init() error {
 			expires_at INTEGER NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS ordinary_lesson_receipts_expiry ON ordinary_lesson_receipts(expires_at)`,
-		`CREATE TABLE IF NOT EXISTS mistakes (
-			telegram_id INTEGER NOT NULL,
-			word TEXT NOT NULL,
-			language TEXT NOT NULL DEFAULT 'en',
-			correction TEXT NOT NULL,
-			explanation TEXT NOT NULL DEFAULT '',
-			added_at TEXT NOT NULL,
-			PRIMARY KEY (telegram_id, word, correction)
-		)`,
+		`CREATE TABLE IF NOT EXISTS mistakes ` + mistakeTableDefinition,
 		`CREATE TABLE IF NOT EXISTS learning_events (
 			telegram_id INTEGER NOT NULL,
 			event_id TEXT NOT NULL,
@@ -449,6 +441,9 @@ func (s *sqliteStore) init() error {
 		if _, err := s.db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return err
 		}
+	}
+	if err := s.migrateMistakeLanguageKey(); err != nil {
+		return err
 	}
 	if _, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_referral_code ON users(referral_code) WHERE referral_code <> ''`); err != nil {
 		return err
