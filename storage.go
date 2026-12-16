@@ -212,6 +212,7 @@ type store interface {
 	claimDailyBonus(telegramID int64, date string, amount int) (bool, error)
 	saveLesson(telegramID int64, prompt string) error
 	completeLesson(telegramID int64) error
+	completeWebLesson(expected userState, fromVoice bool, entries []mistakeEntry) error
 	incrementPractice(telegramID int64) error
 	savePracticeHistory(telegramID int64, history []string) error
 	incrementVoice(telegramID int64) error

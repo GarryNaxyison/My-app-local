@@ -68,6 +68,8 @@ type webAPI struct {
 	pronunciationMu    sync.Mutex
 	pronunciationCache map[string][]byte
 	accountRequests    [64]sync.RWMutex
+	ordinaryLessonMu   sync.Mutex
+	ordinaryLessons    map[int64]struct{}
 }
 
 type webRateBucket struct {
@@ -2052,6 +2054,28 @@ func (api *webAPI) aiTutorDTO(result aiTutorResult, user userState) map[string]a
 	return payload
 }
 
+// Reject overlapping operations rather than queueing a second submission that
+// could outlive the lesson shown to the learner. Persistence still checks the
+// evaluated snapshot before changing any lesson fields.
+func (api *webAPI) acquireOrdinaryLesson(id int64) bool {
+	api.ordinaryLessonMu.Lock()
+	defer api.ordinaryLessonMu.Unlock()
+	if _, busy := api.ordinaryLessons[id]; busy {
+		return false
+	}
+	if api.ordinaryLessons == nil {
+		api.ordinaryLessons = make(map[int64]struct{})
+	}
+	api.ordinaryLessons[id] = struct{}{}
+	return true
+}
+
+func (api *webAPI) releaseOrdinaryLesson(id int64) {
+	api.ordinaryLessonMu.Lock()
+	defer api.ordinaryLessonMu.Unlock()
+	delete(api.ordinaryLessons, id)
+}
+
 func (api *webAPI) handleLessonStart(w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
@@ -2059,6 +2083,16 @@ func (api *webAPI) handleLessonStart(w http.ResponseWriter, r *http.Request) {
 	user, err := api.currentUser(w, r)
 	if err != nil {
 		api.writeCurrentUserError(w, err)
+		return
+	}
+	if !api.acquireOrdinaryLesson(user.TelegramID) {
+		writeAPIError(w, http.StatusConflict, "A lesson operation is already in progress.")
+		return
+	}
+	defer api.releaseOrdinaryLesson(user.TelegramID)
+	user, err = api.bot.store.getOrCreateUser(user.TelegramID, user.FirstName)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if !canUseLessons(user) {
@@ -2101,6 +2135,16 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 		api.writeCurrentUserError(w, err)
 		return
 	}
+	if !api.acquireOrdinaryLesson(user.TelegramID) {
+		writeAPIError(w, http.StatusConflict, "A lesson operation is already in progress.")
+		return
+	}
+	defer api.releaseOrdinaryLesson(user.TelegramID)
+	user, err = api.bot.store.getOrCreateUser(user.TelegramID, user.FirstName)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if strings.TrimSpace(user.LastLessonPrompt) == "" {
 		writeAPIError(w, http.StatusConflict, "No active lesson. Start a new lesson first.")
 		return
@@ -2113,7 +2157,6 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "empty answer")
 		return
 	}
-	awardLessonXP := strings.TrimSpace(user.Mode) == "lesson"
 	language := userLearningLanguage(user)
 	interfaceLanguage := userInterfaceLanguage(user)
 	raw, err := api.bot.openrouter.complete(r.Context(), feedbackPrompt(language, interfaceLanguage, user.Level, user.LastLessonPrompt, text), 0.3, 900)
@@ -2126,25 +2169,24 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 	if len(entries) == 0 && strings.TrimSpace(mistakesJSON) == "" {
 		entries = api.extractWebMistakes(r.Context(), user, language, interfaceLanguage, "lesson answer", user.LastLessonPrompt, text, feedback)
 	}
-	if err := api.bot.store.addMistakes(user.TelegramID, user.LearningLanguage, entries); err != nil {
-		log.Printf("addMistakes (web lesson) for %d: %v", user.TelegramID, err)
-	}
-	if err := api.bot.store.completeLesson(user.TelegramID); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if awardLessonXP {
-		if err := api.bot.store.addXP(user.TelegramID, 20); err != nil {
-			writeAPIError(w, http.StatusInternalServerError, err.Error())
+	if err := api.bot.store.completeWebLesson(user, fromVoice, entries); err != nil {
+		if errors.Is(err, errOrdinaryLessonChanged) {
+			writeAPIError(w, http.StatusConflict, err.Error())
 			return
 		}
+		writeAPIError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	promotedTo, err := api.bot.maybePromoteLearningLevelForWeb(r.Context(), user.TelegramID, user.FirstName)
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, err.Error())
-		return
+		log.Printf("post-lesson promotion for %d: %v", user.TelegramID, err)
 	}
-	refreshed, _ := api.bot.store.getOrCreateUser(user.TelegramID, user.FirstName)
+	refreshed, err := api.bot.store.getOrCreateUser(user.TelegramID, user.FirstName)
+	if err != nil {
+		log.Printf("read completed lesson profile for %d: %v", user.TelegramID, err)
+		refreshed = user
+		refreshed.Mode, refreshed.LastLessonPrompt = "idle", ""
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"feedback":              feedback,
 		"transcript":            text,
@@ -4079,10 +4121,7 @@ func (api *webAPI) readLearningAnswerInput(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusBadGateway, fmt.Sprintf(copy.Tool.VoiceTranscribeFailed, err.Error()))
 		return "", false, nil, false
 	}
-	if err := api.bot.store.incrementVoice(user.TelegramID); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, err.Error())
-		return "", false, nil, false
-	}
+	// The lesson and its voice allowance commit together only after feedback is ready.
 	mode := pronunciationModeFree
 	if strings.TrimSpace(expected) != "" {
 		mode = pronunciationModeExact
