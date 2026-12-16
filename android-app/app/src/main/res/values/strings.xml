@@ -995,4 +995,15 @@
     <string name="practice_return_chat">Back to conversation</string>
     <string name="note_choose_phrase">Tap a phrase to save it. Existing notes stay unchanged.</string>
     <string name="note_full">You have 80 saved phrases. Delete one to add another.</string>
+    <string name="lesson_text_your_answer">Your answer</string>
+    <string name="lesson_text_try_example">Try this</string>
+    <string name="lesson_text_change_fragment">Instead of “%1$s”:</string>
+    <string name="lesson_text_why">Why?</string>
+    <string name="lesson_text_hide_reason">Hide explanation</string>
+    <string name="lesson_text_practice">Practise this correction</string>
+    <string name="lesson_text_close_practice">Close practice</string>
+    <string name="lesson_text_private_draft">Draft only. Not sent or graded. No XP.</string>
+    <string name="lesson_text_draft_label">Practice draft</string>
+    <string name="lesson_text_show_full">Show full feedback</string>
+    <string name="lesson_text_hide_full">Hide full feedback</string>
 </resources>

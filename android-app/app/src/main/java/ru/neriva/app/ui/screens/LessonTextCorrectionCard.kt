@@ -1,0 +1,117 @@
+package ru.neriva.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import ru.neriva.app.R
+
+internal val LessonTextCorrectionSaver = listSaver<LessonTextCorrection?, String>(
+    save = { model -> model?.let { listOf(it.original, it.example, it.reason.orEmpty()) }.orEmpty() },
+    restore = { saved -> LessonTextCorrection(saved[0], saved[1], saved[2].takeIf(String::isNotEmpty)) },
+)
+
+internal val LessonTextPracticeSaver = listSaver<LessonTextPractice, String>(
+    save = { it.save() },
+    restore = { LessonTextPractice.restore(it) },
+)
+
+@Composable
+internal fun LessonTextCorrectionCard(
+    answer: String,
+    feedback: String,
+    correction: LessonTextCorrection,
+    practice: LessonTextPractice,
+    onPractice: (LessonTextPractice) -> Unit,
+) {
+    var whyOpen by rememberSaveable { mutableStateOf(false) }
+    var fullOpen by rememberSaveable { mutableStateOf(false) }
+    var moveFocusToEditor by remember { mutableStateOf(false) }
+    val editorFocus = remember { FocusRequester() }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.lesson_text_your_answer), style = MaterialTheme.typography.labelLarge)
+            Text(answer, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(R.string.lesson_text_try_example),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.lesson_text_change_fragment, correction.original),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(correction.example, style = MaterialTheme.typography.bodyLarge)
+            correction.reason?.let { reason ->
+                TextButton(
+                    onClick = { whyOpen = !whyOpen },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(if (whyOpen) R.string.lesson_text_hide_reason else R.string.lesson_text_why))
+                }
+                if (whyOpen) Text(reason, style = MaterialTheme.typography.bodyMedium)
+            }
+            OutlinedButton(
+                onClick = {
+                    if (practice.isOpen) onPractice(practice.close()) else {
+                        moveFocusToEditor = true
+                        onPractice(practice.open(answer))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(if (practice.isOpen) R.string.lesson_text_close_practice else R.string.lesson_text_practice))
+            }
+            if (practice.isOpen) {
+                Text(
+                    stringResource(R.string.lesson_text_private_draft),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = practice.draft.orEmpty(),
+                    onValueChange = { onPractice(practice.edit(it)) },
+                    label = { Text(stringResource(R.string.lesson_text_draft_label)) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(editorFocus),
+                    minLines = 2,
+                )
+                LaunchedEffect(moveFocusToEditor) {
+                    if (moveFocusToEditor) {
+                        editorFocus.requestFocus()
+                        moveFocusToEditor = false
+                    }
+                }
+            }
+            TextButton(onClick = { fullOpen = !fullOpen }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(if (fullOpen) R.string.lesson_text_hide_full else R.string.lesson_text_show_full))
+            }
+            if (fullOpen) Text(feedback, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}

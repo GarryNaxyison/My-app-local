@@ -1,6 +1,8 @@
 package ru.neriva.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.app.Activity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +40,7 @@ import ru.neriva.app.data.model.*
 internal fun ScreenScaffold(
     title: String,
     navController: androidx.navigation.NavHostController,
+    onBack: () -> Unit = { navController.popBackStack() },
     content: @Composable (PaddingValues) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -47,7 +50,7 @@ internal fun ScreenScaffold(
             TopAppBar(
                 title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
-                navigationIcon = { IconButton(onClick = { navController.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, ru.neriva.app.NERIVAApp.instance.getString(R.string.back)) } }
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, ru.neriva.app.NERIVAApp.instance.getString(R.string.back)) } }
             )
         }
     ) { padding ->
@@ -71,12 +74,19 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val app = NERIVAApp.instance
     val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
     val submission: LessonSubmission = androidx.lifecycle.viewmodel.compose.viewModel()
+    val currentOwner by app.study.owners.collectAsState()
     var voiceMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var notePhrase by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var correction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var spoken by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val lessonId = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
     var lessonOwner by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var textCorrection by rememberSaveable(lessonId, lessonOwner, stateSaver = LessonTextCorrectionSaver) {
+        mutableStateOf<LessonTextCorrection?>(null)
+    }
+    var textPractice by rememberSaveable(lessonId, lessonOwner, stateSaver = LessonTextPracticeSaver) {
+        mutableStateOf(LessonTextPractice())
+    }
     var serverAttemptId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var instruction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -119,7 +129,10 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
 
     LaunchedEffect(submission.result) {
         val result = submission.result ?: return@LaunchedEffect
-        if (feedback != null) return@LaunchedEffect
+        if (feedback != null || (lessonOwner != null && lessonOwner != app.study.owner)) return@LaunchedEffect
+        if (!submission.fromVoice && lessonOwner != null) {
+            textCorrection = LessonTextCorrection.find(answer, result.mistakes)
+        }
         notePhrase = result.correctionAudioText
         correction = result.practiceTarget()
         feedback = result.feedback
@@ -130,7 +143,15 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
         }
     }
 
-    ScreenScaffold(stringResource(R.string.new_lesson), navController) { padding ->
+    val sameLessonOwner = lessonOwner != null && lessonOwner == currentOwner
+    val showTextCorrection = sameLessonOwner && spoken == null && feedback != null && textCorrection != null
+    val inTextPractice = showTextCorrection && textPractice.isOpen
+    val onBack: () -> Unit = {
+        if (inTextPractice) textPractice = textPractice.close() else navController.popBackStack()
+    }
+    BackHandler(enabled = inTextPractice, onBack = onBack)
+    ScreenScaffold(stringResource(R.string.new_lesson), navController, onBack = onBack) { padding ->
+        if (lessonOwner != null && !sameLessonOwner) return@ScreenScaffold
         Column(
             Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -207,12 +228,19 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                 }
             }
             feedback?.let {
-                if (spoken == null) Text(answer, style = MaterialTheme.typography.bodyLarge)
-                else spoken?.takeIf(String::isNotBlank)?.let { transcript ->
-                    Text(stringResource(R.string.speech_heard, transcript), style = MaterialTheme.typography.bodyLarge)
+                val primaryCorrection = textCorrection.takeIf { showTextCorrection }
+                if (primaryCorrection != null) {
+                    LessonTextCorrectionCard(answer, it, primaryCorrection, textPractice) { state ->
+                        textPractice = state
+                    }
+                } else {
+                    if (spoken == null) Text(answer, style = MaterialTheme.typography.bodyLarge)
+                    else spoken?.takeIf(String::isNotBlank)?.let { transcript ->
+                        Text(stringResource(R.string.speech_heard, transcript), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Text(stringResource(R.string.lesson_feedback), style = MaterialTheme.typography.titleLarge)
+                    Text(it)
                 }
-                Text(stringResource(R.string.lesson_feedback), style = MaterialTheme.typography.titleLarge)
-                Text(it)
                 PhraseNoteButton(noteSuggestions(notePhrase), "lesson")
                 correction?.let { target ->
                     OutlinedButton(

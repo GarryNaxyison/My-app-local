@@ -992,4 +992,15 @@
     <string name="practice_return_chat">Вернуться к диалогу</string>
     <string name="note_choose_phrase">Нажмите на фразу, чтобы сохранить её. Существующие заметки не изменятся.</string>
     <string name="note_full">В заметках уже 80 фраз. Удалите одну, чтобы добавить новую.</string>
+    <string name="lesson_text_your_answer">Вы сказали</string>
+    <string name="lesson_text_try_example">Попробуйте так</string>
+    <string name="lesson_text_change_fragment">Вместо «%1$s»:</string>
+    <string name="lesson_text_why">Почему?</string>
+    <string name="lesson_text_hide_reason">Скрыть объяснение</string>
+    <string name="lesson_text_practice">Потренироваться</string>
+    <string name="lesson_text_close_practice">Закрыть тренировку</string>
+    <string name="lesson_text_private_draft">Черновик не отправляется. Без проверки и XP.</string>
+    <string name="lesson_text_draft_label">Черновик ответа</string>
+    <string name="lesson_text_show_full">Показать весь разбор</string>
+    <string name="lesson_text_hide_full">Скрыть полный разбор</string>
 </resources>

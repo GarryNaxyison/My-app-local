@@ -399,6 +399,14 @@ data class LessonResponse(
     @kotlinx.serialization.SerialName("audio_url") val audioUrl: String? = null,
     @kotlinx.serialization.SerialName("model_url") val modelUrl: String? = null,
     val xp: Int? = null,
+    val mistakes: List<LessonCorrectionEntry>? = null,
+)
+
+@kotlinx.serialization.Serializable
+data class LessonCorrectionEntry(
+    val word: String? = null,
+    val correction: String? = null,
+    val explanation: String? = null,
 )
 
 @kotlinx.serialization.Serializable
