@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { appCopy, appLocaleCodes } from "../src/lib/i18n";
 import { learningTopicCopy } from "../src/lib/learningTopicCopy";
@@ -6334,6 +6335,110 @@ test("exports twelve folding cards as two A4 PDF pages", async ({ page }, testIn
   } finally {
     await printPage.close();
   }
+});
+
+test("keeps A4 word-card PDF pages and text inside their cut and fold lines", async ({ page }, testInfo) => {
+  const localOrigin = new URL(testInfo.project.use.baseURL!).origin;
+  await page.context().route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === localOrigin && !url.pathname.startsWith("/api/")
+      ? route.fallback() : route.abort();
+  });
+  const translations = ["поезд", "билет", "карта", "гостиница", "вокзал", "станция", "порт"];
+  const words = ["café", "ticket", "mappa", "hôtel", "Bahnhof", "estación", "port"];
+  type Item = { id: string; word: string; translation: string; example?: string };
+  let items: Item[] = words.map((word, index) => ({
+    id: index < 2 ? "shared-id" : String(index), word, translation: translations[index],
+  }));
+  await page.route("**/api/vocabulary**", (route) => route.fulfill({ json: {
+    items, page: 0, page_size: 20, total: items.length, total_pages: 1,
+  } }));
+  await page.addInitScript(() => { window.print = () => {}; });
+  const preview = page.locator("[data-word-card-sheet]");
+  const printButton = page.getByRole("button", { name: /Print \/ PDF|Печать \/ PDF/ });
+  const openPreview = async () => {
+    await page.goto("/app/?view=vocabulary");
+    await page.getByRole("button", { name: /Print word cards|Печатные карточки/ }).click();
+  };
+  const verifyPdf = async (name: string, layout: "fold" | "cut", expected: Item[][], title: string) => {
+    await expect(preview).toHaveCount(expected.length);
+    await printButton.click();
+    const frame = page.locator(".word-card-print__frame");
+    const pages = frame.contentFrame().locator(".sheet");
+    await expect(pages).toHaveCount(expected.length);
+    for (const [index, cards] of expected.entries()) {
+      await expect(pages.nth(index)).toContainText(title);
+      await expect(pages.nth(index).locator(".card")).toHaveCount(cards.length);
+      const htmlLines = (await pages.nth(index).locator("span").allTextContents()).join("").replace(/\s+/gu, "");
+      for (const card of cards) {
+        for (const value of [card.word, card.translation, card.example]) {
+          if (value) expect(htmlLines).toContain(value.replace(/\s+/gu, ""));
+        }
+      }
+    }
+    const doc = await frame.getAttribute("srcdoc");
+    if (!doc) throw new Error("The print frame is missing its document");
+    // Simulate returning from the system dialog before attempting another export.
+    await frame.evaluate((element) => {
+      (element as HTMLIFrameElement).contentWindow!.dispatchEvent(new Event("afterprint"));
+    });
+    await expect(frame).toHaveCount(0);
+
+    const printPage = await page.context().newPage();
+    try {
+      const url = new URL("/app/word-cards-pdf-geometry-test", page.url()).href;
+      await printPage.route(url, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: doc }));
+      await printPage.goto(url);
+      const geometry = await printPage.locator(".sheet").evaluateAll((sheets) => sheets.map((sheet) =>
+        [...sheet.querySelectorAll<HTMLElement>(".card")].map((card) => ({
+          // CSS uses 96 px/in. PDF page coordinates use points (72/in).
+          x: card.offsetLeft * .75, y: card.offsetTop * .75,
+          width: card.getBoundingClientRect().width * .75,
+          height: card.getBoundingClientRect().height * .75,
+        })),
+      ));
+      const pdfPath = testInfo.outputPath(`${name}.pdf`);
+      const pdf = await printPage.pdf({ path: pdfPath, preferCSSPageSize: true, printBackground: true });
+      const pageBoxes = [...pdf.toString("latin1").matchAll(/\/MediaBox\s*\[0\s+0\s+([\d.]+)\s+([\d.]+)\]/g)];
+      expect(pageBoxes).toHaveLength(expected.length);
+      for (const [, width, height] of pageBoxes) {
+        expect(Math.abs(Number(width) - 595.28)).toBeLessThan(1);
+        expect(Math.abs(Number(height) - 841.89)).toBeLessThan(1);
+      }
+      if (process.env.NERIVA_VERIFY_PRINT_PDF === "1") {
+        const detailsPath = testInfo.outputPath(`${name}.json`);
+        writeFileSync(detailsPath, JSON.stringify({ expected, geometry, layout, title }));
+        execFileSync(process.env.NERIVA_PDF_PYTHON || "python", [
+          "-B", resolve(process.cwd(), "e2e/check-word-card-pdf.py"), pdfPath, detailsPath,
+        ], { stdio: "pipe" });
+      }
+    } finally {
+      await printPage.close();
+    }
+  };
+
+  await openPreview();
+  await verifyPdf("fold-seven", "fold", [items.slice(0, 6), items.slice(6)], "Разрезать и сложить");
+  await page.getByText("Выбрать слова", { exact: true }).click();
+  const cards = page.locator(".word-card-print__selection input");
+  await cards.nth(6).uncheck();
+  await verifyPdf("fold-six", "fold", [items.slice(0, 6)], "Разрезать и сложить");
+  for (const checkbox of (await cards.all()).slice(1, 6)) await checkbox.uncheck();
+  await verifyPdf("fold-one", "fold", [items.slice(0, 1)], "Разрезать и сложить");
+
+  const long = {
+    id: "long", word: "Überraschungsverhältnismäßigkeit".repeat(6),
+    translation: "précision extraordinaire", example: "Un exemple concis pour la carte.",
+  };
+  const tooLong = { id: "too-long", word: "Z".repeat(3500), translation: "не помещается" };
+  items = [items[0], items[1], long, tooLong, items[2]];
+  await useInterfaceLanguage(page, "en");
+  await openPreview();
+  await expect(page.getByText("Too long even on a separate sheet", { exact: false })).toHaveCount(1);
+  const expected = [items.slice(0, 2), [long], [items[4]]];
+  await verifyPdf("fold-long", "fold", expected, "Cut and fold");
+  await page.getByRole("combobox", { name: "Layout" }).selectOption("cut");
+  await verifyPdf("cut-long", "cut", expected, "Cut out");
 });
 
 test("collects dictionary pages and prints their words as text", async ({ page }) => {
