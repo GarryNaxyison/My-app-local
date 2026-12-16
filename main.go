@@ -66,6 +66,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	go runOrdinaryLessonReceiptCleanup(ctx, store)
+
 	server := newWebhookHTTPServer(cfg, bot)
 	go func() {
 		log.Printf("HTTP server listening on %s", cfg.WebhookListenAddr)

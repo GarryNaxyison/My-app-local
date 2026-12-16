@@ -313,7 +313,7 @@ func (api *webAPI) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Access-Control-Allow-Origin", origin)
 	w.Header().Set("Vary", "Origin")
 	w.Header().Set("Access-Control-Allow-Credentials", "true")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, "+ordinaryLessonAttemptHeader)
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 	return true
 }
@@ -2101,9 +2101,10 @@ func (api *webAPI) handleLessonStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(user.Mode) == "lesson" && strings.TrimSpace(user.LastLessonPrompt) != "" {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"lesson":      user.LastLessonPrompt,
-			"instruction": systemUI(user).LessonAnswerInstruction,
-			"user":        api.userDTO(user),
+			"lesson":            user.LastLessonPrompt,
+			"lesson_attempt_id": user.LastLessonAttemptID,
+			"instruction":       systemUI(user).LessonAnswerInstruction,
+			"user":              api.userDTO(user),
 		})
 		return
 	}
@@ -2120,9 +2121,10 @@ func (api *webAPI) handleLessonStart(w http.ResponseWriter, r *http.Request) {
 	}
 	refreshed, _ := api.bot.store.getOrCreateUser(user.TelegramID, user.FirstName)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"lesson":      task,
-		"instruction": systemUI(user).LessonAnswerInstruction,
-		"user":        api.userDTO(refreshed),
+		"lesson":            task,
+		"lesson_attempt_id": refreshed.LastLessonAttemptID,
+		"instruction":       systemUI(user).LessonAnswerInstruction,
+		"user":              api.userDTO(refreshed),
 	})
 }
 
@@ -2145,11 +2147,47 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if strings.TrimSpace(user.LastLessonPrompt) == "" {
-		writeAPIError(w, http.StatusConflict, "No active lesson. Start a new lesson first.")
+	attempt := r.Header.Get(ordinaryLessonAttemptHeader)
+	var receipt *ordinaryLessonReceipt
+	if attempt != "" {
+		if !validOrdinaryLessonAttemptID(attempt) {
+			writeAPIError(w, http.StatusBadRequest, "Invalid lesson attempt.")
+			return
+		}
+		receipt, err = api.bot.store.loadOrdinaryLessonReceipt(user, attempt, time.Now().UTC())
+		if err != nil {
+			log.Printf("read ordinary lesson receipt for %d: %v", user.TelegramID, err)
+			writeAPIError(w, http.StatusInternalServerError, "Could not read the lesson result.")
+			return
+		}
+	}
+	if receipt == nil && (strings.TrimSpace(user.LastLessonPrompt) == "" ||
+		(attempt != "" && (user.LastLessonAttemptID != attempt || strings.TrimSpace(user.Mode) != "lesson"))) {
+		writeAPIError(w, http.StatusConflict, "No active lesson for this answer. Open the current lesson.")
 		return
 	}
-	text, fromVoice, pronunciation, ok := api.readLearningAnswerInput(w, r, user, "")
+	input, ok := readOrdinaryLessonInput(w, r)
+	if !ok {
+		return
+	}
+	var fingerprint string
+	if attempt != "" {
+		fingerprint = input.fingerprint(api.sessionSecret, user.TelegramID, attempt)
+	}
+	if receipt != nil {
+		if !hmac.Equal([]byte(receipt.Fingerprint), []byte(fingerprint)) {
+			writeAPIError(w, http.StatusConflict, "This lesson already has a different answer.")
+			return
+		}
+		var result ordinaryLessonFeedback
+		if err := json.Unmarshal(receipt.Result, &result); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "Could not read the lesson result.")
+			return
+		}
+		api.writeOrdinaryLessonFeedback(w, user, result, "", true)
+		return
+	}
+	text, fromVoice, pronunciation, ok := api.readLearningAnswerInput(w, r, user, "", input)
 	if !ok {
 		return
 	}
@@ -2169,7 +2207,19 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 	if len(entries) == 0 && strings.TrimSpace(mistakesJSON) == "" {
 		entries = api.extractWebMistakes(r.Context(), user, language, interfaceLanguage, "lesson answer", user.LastLessonPrompt, text, feedback)
 	}
-	if err := api.bot.store.completeWebLesson(user, fromVoice, entries); err != nil {
+	result := ordinaryLessonFeedback{Feedback: feedback, Transcript: text, FromVoice: fromVoice,
+		Pronunciation: pronunciation, Mistakes: entries, CorrectionAudioText: lessonCorrectionPronunciationText(feedback, entries)}
+	var newReceipt *ordinaryLessonReceipt
+	if attempt != "" {
+		data, err := json.Marshal(result)
+		if err != nil || len(data) > ordinaryLessonReceiptLimit {
+			writeAPIError(w, http.StatusBadGateway, "Lesson feedback is too large. Try a shorter answer.")
+			return
+		}
+		newReceipt = &ordinaryLessonReceipt{AttemptID: attempt, Language: user.LearningLanguage,
+			Interface: user.InterfaceLanguage, Fingerprint: fingerprint, Result: data}
+	}
+	if err := api.bot.store.completeWebLesson(user, fromVoice, entries, newReceipt); err != nil {
 		if errors.Is(err, errOrdinaryLessonChanged) {
 			writeAPIError(w, http.StatusConflict, err.Error())
 			return
@@ -2185,18 +2235,9 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("read completed lesson profile for %d: %v", user.TelegramID, err)
 		refreshed = user
-		refreshed.Mode, refreshed.LastLessonPrompt = "idle", ""
+		refreshed.Mode, refreshed.LastLessonPrompt, refreshed.LastLessonAttemptID = "idle", "", ""
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"feedback":              feedback,
-		"transcript":            text,
-		"from_voice":            fromVoice,
-		"pronunciation":         pronunciationAssessmentDTO(pronunciation),
-		"mistakes":              entries,
-		"correction_audio_text": lessonCorrectionPronunciationText(feedback, entries),
-		"promoted_to":           promotedTo,
-		"user":                  api.userDTO(refreshed),
-	})
+	api.writeOrdinaryLessonFeedback(w, refreshed, result, promotedTo, false)
 }
 
 func (api *webAPI) handlePractice(w http.ResponseWriter, r *http.Request) {
@@ -4070,34 +4111,9 @@ func (api *webAPI) readPracticeInput(w http.ResponseWriter, r *http.Request, use
 	return input, true
 }
 
-func (api *webAPI) readLearningAnswerInput(w http.ResponseWriter, r *http.Request, user userState, expected string) (string, bool, *pronunciationAssessment, bool) {
-	if !isMultipartRequest(r) {
-		var req struct {
-			Text string `json:"text"`
-		}
-		if !decodeJSONRequest(w, r, &req) {
-			return "", false, nil, false
-		}
-		return strings.TrimSpace(req.Text), false, nil, true
-	}
-
-	r.Body = http.MaxBytesReader(w, r.Body, webMaxVoiceUploadBytes+webMaxMultipartOverhead)
-	if err := r.ParseMultipartForm(webMaxVoiceUploadBytes); err != nil {
-		writeAPIError(w, http.StatusBadRequest, "Could not read voice answer form.")
-		return "", false, nil, false
-	}
-	if r.MultipartForm != nil {
-		defer r.MultipartForm.RemoveAll()
-	}
-
-	text := strings.TrimSpace(r.FormValue("text"))
-	voiceBytes, voiceName, err := readOptionalUploadedFile(r, "voice", webMaxVoiceUploadBytes)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return "", false, nil, false
-	}
-	if len(voiceBytes) == 0 {
-		return text, false, nil, true
+func (api *webAPI) readLearningAnswerInput(w http.ResponseWriter, r *http.Request, user userState, expected string, input ordinaryLessonInput) (string, bool, *pronunciationAssessment, bool) {
+	if len(input.voiceBytes) == 0 {
+		return input.text, false, nil, true
 	}
 
 	copy := ui(user)
@@ -4115,8 +4131,7 @@ func (api *webAPI) readLearningAnswerInput(w http.ResponseWriter, r *http.Reques
 		return "", false, nil, false
 	}
 
-	format := audioUploadFormat(voiceName, http.DetectContentType(voiceBytes))
-	transcription, err := api.bot.transcribeLearningVoice(r.Context(), user, voiceBytes, format, expected)
+	transcription, err := api.bot.transcribeLearningVoice(r.Context(), user, input.voiceBytes, input.format, expected)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, fmt.Sprintf(copy.Tool.VoiceTranscribeFailed, err.Error()))
 		return "", false, nil, false
@@ -4842,6 +4857,9 @@ func (api *webAPI) userDTO(user userState) map[string]any {
 	}
 	if strings.TrimSpace(user.Mode) == "lesson" && strings.TrimSpace(user.LastLessonPrompt) != "" {
 		dto["active_lesson_prompt"] = user.LastLessonPrompt
+		if user.LastLessonAttemptID != "" {
+			dto["active_lesson_attempt_id"] = user.LastLessonAttemptID
+		}
 		dto["active_lesson_instruction"] = systemUI(user).LessonAnswerInstruction
 	}
 	if api != nil {

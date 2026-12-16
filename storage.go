@@ -127,6 +127,8 @@ type userState struct {
 	NavigationLayout        navigationLayout                 `json:"navigation_layout,omitempty"`
 	LastPaymentChargeID     string                           `json:"last_payment_charge_id"`
 	LastLessonPrompt        string                           `json:"last_lesson_prompt"`
+	LastLessonAttemptID     string                           `json:"last_lesson_attempt_id,omitempty"`
+	LastLessonReceipt       *ordinaryLessonReceipt           `json:"last_lesson_receipt,omitempty"`
 	ReminderEnabled         bool                             `json:"reminder_enabled"`
 	ReminderUTCOffset       int                              `json:"reminder_utc_offset_minutes"`
 	ReminderHour            int                              `json:"reminder_hour"`
@@ -212,7 +214,9 @@ type store interface {
 	claimDailyBonus(telegramID int64, date string, amount int) (bool, error)
 	saveLesson(telegramID int64, prompt string) error
 	completeLesson(telegramID int64) error
-	completeWebLesson(expected userState, fromVoice bool, entries []mistakeEntry) error
+	completeWebLesson(expected userState, fromVoice bool, entries []mistakeEntry, receipt *ordinaryLessonReceipt) error
+	loadOrdinaryLessonReceipt(user userState, attempt string, now time.Time) (*ordinaryLessonReceipt, error)
+	pruneOrdinaryLessonReceipts(now time.Time) error
 	incrementPractice(telegramID int64) error
 	savePracticeHistory(telegramID int64, history []string) error
 	incrementVoice(telegramID int64) error
@@ -551,6 +555,7 @@ func (s *jsonStore) setLearningLanguage(telegramID int64, language string) error
 		user.LearningLanguage = normalizeLearningLanguage(language)
 		user.LanguageSelected = true
 		user.Mode = "idle"
+		user.LastLessonAttemptID = ""
 	})
 }
 
@@ -643,9 +648,14 @@ func (s *jsonStore) claimDailyBonus(telegramID int64, date string, amount int) (
 }
 
 func (s *jsonStore) saveLesson(telegramID int64, prompt string) error {
+	id, err := newOrdinaryLessonAttemptID()
+	if err != nil {
+		return err
+	}
 	return s.update(telegramID, func(user *userState) {
 		user.Mode = "lesson"
 		user.LastLessonPrompt = prompt
+		user.LastLessonAttemptID = id
 		user.LessonHistory = trimLessonHistory(append(user.LessonHistory, prompt))
 	})
 }
@@ -659,6 +669,7 @@ func (s *jsonStore) completeLesson(telegramID int64) error {
 		}
 		user.Mode = "idle"
 		user.LastLessonPrompt = ""
+		user.LastLessonAttemptID = ""
 	})
 }
 

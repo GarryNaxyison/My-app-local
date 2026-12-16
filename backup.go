@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
@@ -71,8 +72,23 @@ func (s *sqliteStore) backup(ctx context.Context, databasePath string, backupDir
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	escaped := strings.ReplaceAll(destination, "'", "''")
+	// Receipt contents belong only to the short retry window. Never expose
+	// a backup file containing them, even temporarily under its final name.
+	staging, err := os.MkdirTemp(backupDir, ".lesson-redaction-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staging)
+	snapshot := filepath.Join(staging, name)
+	defer os.Remove(snapshot)
+	escaped := strings.ReplaceAll(snapshot, "'", "''")
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO '"+escaped+"'"); err != nil {
+		return err
+	}
+	if err := redactLessonReceiptBackup(ctx, snapshot); err != nil {
+		return err
+	}
+	if err := os.Rename(snapshot, destination); err != nil {
 		return err
 	}
 	log.Printf("sqlite backup created: %s", destination)
@@ -124,4 +140,23 @@ func cleanupSQLiteBackups(backupDir string, retentionDays int, now time.Time) er
 		}
 	}
 	return nil
+}
+
+func redactLessonReceiptBackup(ctx context.Context, snapshot string) error {
+	db, err := sql.Open("sqlite", snapshot)
+	if err != nil {
+		return err
+	}
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, "PRAGMA secure_delete=ON"); err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM ordinary_lesson_receipts"); err != nil {
+		return err
+	}
+	// Rebuild the private copy so neither its tables nor unused pages retain
+	// the redacted bytes. The running database is never changed by this step.
+	_, err = db.ExecContext(ctx, "VACUUM")
+	return err
 }

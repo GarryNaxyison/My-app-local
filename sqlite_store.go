@@ -133,6 +133,7 @@ func (s *sqliteStore) init() error {
 			practice_history TEXT NOT NULL DEFAULT '',
 			last_payment_charge_id TEXT NOT NULL DEFAULT '',
 			last_lesson_prompt TEXT NOT NULL DEFAULT '',
+			lesson_attempt_id TEXT NOT NULL DEFAULT '',
 			reminder_enabled INTEGER NOT NULL DEFAULT 1,
 			reminder_utc_offset INTEGER NOT NULL DEFAULT 180,
 			reminder_hour INTEGER NOT NULL DEFAULT 19,
@@ -141,6 +142,16 @@ func (s *sqliteStore) init() error {
 			created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS ordinary_lesson_receipts (
+			telegram_id INTEGER PRIMARY KEY REFERENCES users(telegram_id) ON DELETE CASCADE,
+			attempt_id TEXT NOT NULL,
+			learning_language TEXT NOT NULL,
+			interface_language TEXT NOT NULL,
+			fingerprint TEXT NOT NULL,
+			result_json BLOB NOT NULL CHECK(length(result_json) <= 131072),
+			expires_at INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS ordinary_lesson_receipts_expiry ON ordinary_lesson_receipts(expires_at)`,
 		`CREATE TABLE IF NOT EXISTS mistakes (
 			telegram_id INTEGER NOT NULL,
 			word TEXT NOT NULL,
@@ -413,6 +424,7 @@ func (s *sqliteStore) init() error {
 		`ALTER TABLE users ADD COLUMN timezone_selected INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE users ADD COLUMN last_reminder_date TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN lesson_history TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN lesson_attempt_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN practice_history TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN interface_language TEXT NOT NULL DEFAULT 'ru'`,
 		`ALTER TABLE users ADD COLUMN interface_selected INTEGER NOT NULL DEFAULT 0`,
@@ -1093,6 +1105,7 @@ func mergeUserProgress(primary userState, secondary userState, now time.Time) us
 	}
 	if primary.LastLessonPrompt == "" {
 		primary.LastLessonPrompt = secondary.LastLessonPrompt
+		primary.LastLessonAttemptID = ""
 	}
 	primary.LessonHistory = trimLessonHistory(append(primary.LessonHistory, secondary.LessonHistory...))
 	if primary.Mode == "" || primary.Mode == "idle" {
@@ -1512,7 +1525,7 @@ func (s *sqliteStore) setInterfaceLanguage(telegramID int64, language string) er
 }
 
 func (s *sqliteStore) setLearningLanguage(telegramID int64, language string) error {
-	return s.updateUserColumns(telegramID, "learning_language = ?, language_selected = 1, mode = 'idle'", normalizeLearningLanguage(language))
+	return s.updateUserColumns(telegramID, "learning_language = ?, language_selected = 1, mode = 'idle', lesson_attempt_id = ''", normalizeLearningLanguage(language))
 }
 
 func (s *sqliteStore) setUserLevel(telegramID int64, level string) error {
@@ -1681,6 +1694,7 @@ func (s *sqliteStore) resetLearningState(telegramID int64) error {
 			lesson_history = '',
 			practice_history = '',
 			last_lesson_prompt = '',
+			lesson_attempt_id = '',
 			updated_at = ?
 		WHERE telegram_id = ?`,
 		formatDBTime(time.Now().UTC()),
@@ -1693,12 +1707,17 @@ func (s *sqliteStore) resetLearningState(telegramID int64) error {
 }
 
 func (s *sqliteStore) saveLesson(telegramID int64, prompt string) error {
+	id, err := newOrdinaryLessonAttemptID()
+	if err != nil {
+		return err
+	}
 	now := time.Now().UTC()
 	var free bool
-	err := s.updateUser(telegramID, func(user *userState) {
+	err = s.updateUser(telegramID, func(user *userState) {
 		free = !user.isPremium(now) && strings.TrimSpace(prompt) != ""
 		user.Mode = "lesson"
 		user.LastLessonPrompt = prompt
+		user.LastLessonAttemptID = id
 		user.LessonHistory = trimLessonHistory(append(user.LessonHistory, prompt))
 	})
 	if err == nil && free {
@@ -1719,6 +1738,7 @@ func (s *sqliteStore) completeLesson(telegramID int64) error {
 		}
 		user.Mode = "idle"
 		user.LastLessonPrompt = ""
+		user.LastLessonAttemptID = ""
 	})
 	if err == nil && free {
 		s.recordTransferOutcome(telegramID, now, transferDelta{Completed: 1})
@@ -3345,7 +3365,7 @@ func (s *sqliteStore) getUser(telegramID int64) (userState, bool, error) {
 	row := s.db.QueryRow(`SELECT telegram_id, first_name, plan, premium_until, invited_by, referral_code, referral_count, referral_balance_kopecks, referral_level_rewarded, mode,
 		interface_language, interface_selected, learning_language, language_selected, level, learning_focus,
 		lesson_count, practice_count, voice_count, word_lesson_count, word_game_count, xp, daily_date,
-		lessons_today, practice_today, voice_today, lesson_history, practice_history, last_payment_charge_id, last_lesson_prompt,
+		lessons_today, practice_today, voice_today, lesson_history, practice_history, last_payment_charge_id, last_lesson_prompt, lesson_attempt_id,
 		reminder_enabled, reminder_utc_offset, reminder_hour, timezone_selected, last_reminder_date, created_at, updated_at
 		FROM users WHERE telegram_id = ?`, telegramID)
 	var user userState
@@ -3354,7 +3374,7 @@ func (s *sqliteStore) getUser(telegramID int64) (userState, bool, error) {
 	err := row.Scan(&user.TelegramID, &user.FirstName, &user.Plan, &premiumUntil, &user.InvitedBy, &user.ReferralCode, &user.ReferralCount, &user.ReferralBalanceKopecks,
 		&referralLevelRewarded, &user.Mode, &user.InterfaceLanguage, &interfaceSelected, &user.LearningLanguage, &languageSelected, &user.Level, &user.LearningFocus, &user.LessonCount, &user.PracticeCount, &user.VoiceCount, &user.WordLessonCount,
 		&user.WordGameCount, &user.XP, &user.DailyDate, &user.LessonsToday, &user.PracticeToday, &user.VoiceToday,
-		&lessonHistoryJSON, &practiceHistoryJSON, &user.LastPaymentChargeID, &user.LastLessonPrompt, &reminderEnabled, &user.ReminderUTCOffset, &user.ReminderHour,
+		&lessonHistoryJSON, &practiceHistoryJSON, &user.LastPaymentChargeID, &user.LastLessonPrompt, &user.LastLessonAttemptID, &reminderEnabled, &user.ReminderUTCOffset, &user.ReminderHour,
 		&timezoneSelected, &user.LastReminderDate, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return userState{}, false, nil
@@ -3409,9 +3429,9 @@ func (s *sqliteStore) saveUser(user userState) error {
 	_, err = tx.Exec(`INSERT INTO users (
 		telegram_id, first_name, plan, premium_until, invited_by, referral_code, referral_count, referral_balance_kopecks, referral_level_rewarded, mode, interface_language, interface_selected, learning_language, language_selected, level, learning_focus,
 		lesson_count, practice_count, voice_count, word_lesson_count, word_game_count, xp, daily_date,
-		lessons_today, practice_today, voice_today, lesson_history, practice_history, last_payment_charge_id, last_lesson_prompt,
+		lessons_today, practice_today, voice_today, lesson_history, practice_history, last_payment_charge_id, last_lesson_prompt, lesson_attempt_id,
 		reminder_enabled, reminder_utc_offset, reminder_hour, timezone_selected, last_reminder_date, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(telegram_id) DO UPDATE SET
 		first_name=excluded.first_name, plan=excluded.plan, premium_until=excluded.premium_until,
 		invited_by=excluded.invited_by, referral_code=excluded.referral_code, referral_count=excluded.referral_count,
@@ -3425,14 +3445,14 @@ func (s *sqliteStore) saveUser(user userState) error {
 		daily_date=excluded.daily_date, lessons_today=excluded.lessons_today, practice_today=excluded.practice_today,
 		voice_today=excluded.voice_today, lesson_history=excluded.lesson_history, practice_history=excluded.practice_history,
 		last_payment_charge_id=excluded.last_payment_charge_id,
-		last_lesson_prompt=excluded.last_lesson_prompt, reminder_enabled=excluded.reminder_enabled,
+		last_lesson_prompt=excluded.last_lesson_prompt, lesson_attempt_id=excluded.lesson_attempt_id, reminder_enabled=excluded.reminder_enabled,
 		reminder_utc_offset=excluded.reminder_utc_offset, reminder_hour=excluded.reminder_hour,
 		timezone_selected=excluded.timezone_selected, last_reminder_date=excluded.last_reminder_date,
 		updated_at=excluded.updated_at`,
 		user.TelegramID, user.FirstName, user.Plan, formatDBTime(user.PremiumUntil), user.InvitedBy, user.ReferralCode, user.ReferralCount, user.ReferralBalanceKopecks, boolToInt(user.ReferralLevelRewarded),
 		user.Mode, normalizeInterfaceLanguage(user.InterfaceLanguage), boolToInt(user.InterfaceSelected), normalizeLearningLanguage(user.LearningLanguage), boolToInt(user.LanguageSelected), user.Level, strings.TrimSpace(user.LearningFocus), user.LessonCount, user.PracticeCount, user.VoiceCount, user.WordLessonCount, user.WordGameCount,
 		user.XP, user.DailyDate, user.LessonsToday, user.PracticeToday, user.VoiceToday, stringListJSON(trimLessonHistory(user.LessonHistory)), stringListJSON(user.PracticeHistory),
-		user.LastPaymentChargeID, user.LastLessonPrompt, boolToInt(user.ReminderEnabled), user.ReminderUTCOffset, user.ReminderHour,
+		user.LastPaymentChargeID, user.LastLessonPrompt, user.LastLessonAttemptID, boolToInt(user.ReminderEnabled), user.ReminderUTCOffset, user.ReminderHour,
 		boolToInt(user.TimezoneSelected), user.LastReminderDate, formatDBTime(user.CreatedAt), formatDBTime(user.UpdatedAt))
 	if err != nil {
 		return err

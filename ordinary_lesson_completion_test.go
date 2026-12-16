@@ -49,7 +49,7 @@ func TestOrdinaryLessonCompletionCommitsOnlyOnceAcrossStores(t *testing.T) {
 			for i := 0; i < 2; i++ {
 				go func() {
 					<-start
-					finished <- s.completeWebLesson(before, true, entries)
+					finished <- s.completeWebLesson(before, true, entries, nil)
 				}()
 			}
 			close(start)
@@ -86,7 +86,7 @@ func TestOrdinaryLessonCompletionCommitsOnlyOnceAcrossStores(t *testing.T) {
 			if err := s.saveLesson(id, before.LastLessonPrompt); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.completeWebLesson(before, false, nil); !errors.Is(err, errOrdinaryLessonChanged) {
+			if err := s.completeWebLesson(before, false, nil, nil); !errors.Is(err, errOrdinaryLessonChanged) {
 				t.Fatalf("late completion after next task = %v, want stale state", err)
 			}
 			remaining, err := s.getOrCreateUser(id, "example")
@@ -116,7 +116,7 @@ func TestOrdinaryLessonCompletionRollsBackOnCorrectionStorageFailure(t *testing.
 		t.Fatal(err)
 	}
 	entry := mistakeEntry{Word: "a other", Correction: "another", AddedAt: time.Now().UTC()}
-	if err := s.completeWebLesson(before, false, []mistakeEntry{entry}); err == nil {
+	if err := s.completeWebLesson(before, false, []mistakeEntry{entry}, nil); err == nil {
 		t.Fatal("expected a failed commit")
 	}
 	after, err := s.getOrCreateUser(id, "example")
@@ -211,7 +211,7 @@ func TestOrdinaryLessonCompletionRechecksCurrentVoiceBudget(t *testing.T) {
 	if _, err := s.db.Exec("UPDATE users SET voice_today=? WHERE telegram_id=?", limit, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.completeWebLesson(before, true, nil); !errors.Is(err, errOrdinaryLessonChanged) {
+	if err := s.completeWebLesson(before, true, nil, nil); !errors.Is(err, errOrdinaryLessonChanged) {
 		t.Fatalf("expected recheck after the allowance changed, got %v", err)
 	}
 	after, err := s.getOrCreateUser(id, "example")
