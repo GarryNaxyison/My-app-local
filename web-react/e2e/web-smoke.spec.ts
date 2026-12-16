@@ -1876,6 +1876,132 @@ test("ordinary text lesson offers one focused correction and a local self-check"
   await expect(result.getByRole("button", { name: "Потренироваться в тексте" })).toHaveCount(0);
   await expect(result.getByRole("textbox", { name: "Тренировочный ответ" })).toHaveCount(0);
 });
+
+test("ordinary lesson private text check remains explicit, scoped and recoverable", async ({ page }, testInfo) => {
+  const origin = new URL(testInfo.project.use.baseURL!).origin;
+  await page.context().route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === origin && !url.pathname.startsWith("/api/") ? route.fallback() : route.abort();
+  });
+  let lesson = 0;
+  let answerCalls = 0;
+  const attempt = (i: number) => "a".repeat(31) + i.toString(16);
+  await page.route("**/api/lesson/start", (route) => route.fulfill({ json: {
+    lesson: `Practice the past tense, lesson ${++lesson}.`,
+    lesson_attempt_id: attempt(lesson),
+  } }));
+  await page.route("**/api/lesson/answer", (route) => {
+    ++answerCalls;
+    return route.fulfill({ json: {
+      feedback: "One synthetic correction.", from_voice: false, transcript: "I goed home yesterday.",
+      mistakes: [{ word: "goed", correction: "went", explanation: "Use the past form of go." }],
+      text_retry: {
+        challenge_id: "b".repeat(64), source_lesson_attempt_id: attempt(lesson === 2 ? 1 : lesson),
+        level: "A2", instruction: "Перепишите предложение, сохранив его смысл.",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      },
+    } });
+  });
+  const checks: unknown[] = [];
+  let finishLate: (() => Promise<void>) | undefined;
+  await page.route("**/api/lesson/text-retry", async (route) => {
+    checks.push(route.request().postDataJSON());
+    if (checks.length === 1) return route.abort("internetdisconnected");
+    if (checks.length === 2) return route.fulfill({ json: {
+      outcome: "not_checked", feedback: "Сравните ответ с образцом.",
+    } });
+    if (checks.length === 3) return route.fulfill({ json: {
+      outcome: "accepted", feedback: "Сервер подтвердил прошедшую форму.",
+    } });
+    if (checks.length === 4) return route.fulfill({ status: 409, json: {
+      error: { code: "text_retry_unavailable", message: "Expired" },
+    } });
+    finishLate = () => route.fulfill({ json: {
+      outcome: "accepted", feedback: "Старый ответ не должен появиться.",
+    } }).catch(() => {});
+  });
+
+  await page.goto("/app/?view=lesson");
+  const summary = page.locator(".lesson-result-summary");
+  const panel = summary.locator(".lesson-text-feedback");
+  const draft = panel.getByRole("textbox", { name: "Тренировочный ответ" });
+  const check = panel.getByRole("button", { name: "Проверить ответ", exact: true });
+  const status = panel.getByRole("status");
+  const next = () => summary.locator(".lesson-panel-next-v2").click();
+  const complete = async () => {
+    await page.locator(".composer-panel-v2 textarea").fill("I goed home yesterday.");
+    await page.locator(".composer-submit-v2").click();
+    await panel.getByRole("button", { name: "Потренироваться в тексте" }).click();
+  };
+  await page.locator(".lesson-empty-v2 button").click();
+  await complete();
+  await expect(check).toBeDisabled();
+  await expect(draft).toHaveAccessibleDescription(/отправится только по кнопке/);
+  await draft.fill("x".repeat(201));
+  await expect(check).toBeDisabled();
+  await expect(panel.getByText(/не больше 200 знаков/)).toBeVisible();
+
+  await draft.fill("I returned home yesterday.");
+  await draft.press("Enter");
+  expect(checks).toHaveLength(0);
+  await check.click();
+  await expect(status).toContainText("Не удалось проверить ответ.");
+  await expect(draft).toHaveValue("I returned home yesterday.\n");
+  await check.click();
+  await expect(status).toContainText("Вариант не проверен");
+  await expect(status).not.toContainText("Ответ принят");
+  expect(checks[0]).toEqual({
+    challenge_id: "b".repeat(64), source_lesson_attempt_id: attempt(1),
+    text: "I returned home yesterday.",
+  });
+
+  await draft.fill("I went home yesterday.");
+  await expect(status).not.toContainText("Вариант не проверен");
+  await check.click();
+  await expect(status).toContainText("Ответ принят");
+  await expect(status).toContainText("Сервер подтвердил прошедшую форму.");
+  await check.click();
+  await expect(check).toHaveCount(0);
+  await expect(status).toContainText("Проверка больше недоступна");
+  await expect(status).not.toContainText("Ответ принят");
+  await expect(draft).toHaveValue("I went home yesterday.");
+  await panel.getByRole("button", { name: "Сверить с образцом" }).click();
+  await expect(panel.getByRole("heading", { name: "Для самопроверки" })).toBeVisible();
+  expect(answerCalls).toBe(1);
+
+  await next();
+  await complete();
+  await expect(check).toHaveCount(0);
+  await expect(draft).toHaveAccessibleDescription("Этот черновик не отправляется. Проверки и XP нет.");
+
+  await next();
+  await complete();
+  await draft.fill("I went home yesterday.");
+  await check.click();
+  await expect.poll(() => Boolean(finishLate)).toBe(true);
+  await next();
+  await expect(page.locator(".chat-interface")).toContainText("lesson 4");
+  await finishLate!();
+  finishLate = undefined;
+  await complete();
+  await expect(status).not.toContainText("Старый ответ");
+
+  await draft.fill("Yesterday I went home.");
+  await check.click();
+  await expect.poll(() => Boolean(finishLate)).toBe(true);
+  // The mock keeps the same account; the app must still honor its auth generation signal.
+  await page.evaluate(() => {
+    const key = "neriva-auth-change-v1";
+    localStorage.setItem(key, "synthetic-relogin");
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  });
+  await expect(page.locator(".lesson-empty-v2")).toBeVisible();
+  await finishLate!();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByText("Старый ответ не должен появиться.")).toHaveCount(0);
+  expect(answerCalls).toBe(4);
+  expect(checks).toHaveLength(6);
+});
 test("next long lesson starts at the document beginning after completing the previous lesson", async ({ page }) => {
   let starts = 0;
   await page.unroute("**/api/lesson/start");

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cleanAppText } from "../lib/i18n";
+import { canCheckLessonText, type LessonTextRetryAction, type LessonTextRetryResult } from "../lib/lessonTextRetry";
 import { Button } from "./ui/button";
 
 export type OrdinaryLessonCorrection = { original: string; example: string; explanation: string };
@@ -40,27 +41,66 @@ const labels = {
     open: "Потренироваться в тексте", close: "Закрыть тренировку", draft: "Тренировочный ответ",
     hint: "Этот черновик не отправляется. Проверки и XP нет.", compare: "Сверить с образцом",
     comparison: "Для самопроверки", yourAttempt: "Ваша попытка",
+    check: "Проверить ответ", checking: "Проверяем ответ…", accepted: "Ответ принят",
+    notChecked: "Вариант не проверен", offline: "Не удалось проверить ответ. Черновик остался, попробуйте ещё раз.",
+    unavailable: "Проверка больше недоступна. Можно сверить черновик с образцом.",
+    submitHint: "Ответ отправится только по кнопке «Проверить ответ». XP не начисляются.",
+    tooLong: "Для проверки нужно не больше 200 знаков. Сверка с образцом по-прежнему доступна.",
   },
   en: {
     answer: "You said", example: "Try saying this", why: "Why?", details: "Full feedback",
     open: "Practise in writing", close: "Close practice", draft: "Practice answer",
     hint: "This draft is not sent. There is no grading or XP.", compare: "Compare with the example",
     comparison: "Self-check", yourAttempt: "Your attempt",
+    check: "Check answer", checking: "Checking your answer…", accepted: "Answer accepted",
+    notChecked: "Answer not checked", offline: "Could not check the answer. Your draft is still here; try again.",
+    unavailable: "Checking is no longer available. You can still compare your draft with the example.",
+    submitHint: "The answer is sent only when you choose ‘Check answer’. There is no XP.",
+    tooLong: "Checking accepts up to 200 characters. You can still compare your draft with the example.",
   },
 } as const;
 
-export function LessonTextFeedback({ answer, correction, feedback, locale, language }: {
+export function LessonTextFeedback({ answer, correction, feedback, locale, language, serverRetry }: {
   answer: string;
   correction: OrdinaryLessonCorrection;
   feedback?: string;
   locale: "ru" | "en";
   language?: string;
+  serverRetry?: LessonTextRetryAction;
 }) {
   const copy = labels[locale];
   const id = useId();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [compare, setCompare] = useState(false);
+  const [result, setResult] = useState<LessonTextRetryResult | "checking" | null>(null);
+  const hadServerRetry = useRef(Boolean(serverRetry));
+  const request = useRef<AbortController | null>(null);
+  const cancelCheck = () => {
+    request.current?.abort();
+    request.current = null;
+    setResult(null);
+  };
+  // Tear down in-flight work when the actor, lesson or challenge changes.
+  useLayoutEffect(() => {
+    if (serverRetry) hadServerRetry.current = true;
+    setResult(null);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [serverRetry]);
+  const canCheck = canCheckLessonText(draft);
+  const check = async () => {
+    if (!serverRetry || !canCheck || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setResult("checking");
+    const reply = await serverRetry.check(draft, controller.signal);
+    if (request.current !== controller || controller.signal.aborted) return;
+    request.current = null;
+    setResult(reply.outcome === "discarded" ? null : reply);
+  };
   const field = useRef<HTMLTextAreaElement>(null);
   const comparison = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -82,20 +122,32 @@ export function LessonTextFeedback({ answer, correction, feedback, locale, langu
         <Button type="button" variant="outline" aria-expanded={open} aria-controls={id + "-practice"} onClick={() => {
           setOpen(!open);
           setCompare(false);
+          if (open) cancelCheck();
         }}>{open ? copy.close : copy.open}</Button>
       </div>
       <div id={id + "-practice"} hidden={!open}>
         <label htmlFor={id + "-draft"}>{copy.draft}</label>
-        <p id={id + "-hint"}>{copy.hint}</p>
+        {serverRetry && <p>{serverRetry.instruction}</p>}
+        <p id={id + "-hint"}>{serverRetry ? copy.submitHint : copy.hint}</p>
+        {serverRetry && draft.trim() && !canCheck && <p>{copy.tooLong}</p>}
         <textarea id={id + "-draft"} ref={field} aria-describedby={id + "-hint"} lang={language} dir="auto" rows={3}
           data-unsaved={open && draft.trim() ? "true" : undefined}
           value={draft} onChange={(event) => {
             setDraft(event.target.value);
             setCompare(false);
+            cancelCheck();
           }} />
         <div className="lesson-result-summary__actions">
+          {serverRetry && <Button type="button" disabled={!canCheck || result === "checking"} onClick={() => void check()}>{copy.check}</Button>}
           <Button type="button" variant="outline" disabled={!draft.trim() || compare} onClick={() => setCompare(true)}>{copy.compare}</Button>
         </div>
+        {(serverRetry || hadServerRetry.current) && <div role="status" aria-live="polite">
+          {!serverRetry ? copy.unavailable : result === "checking" ? copy.checking :
+            result?.outcome === "transport_error" ? copy.offline :
+            result?.outcome === "accepted" || result?.outcome === "not_checked" ? (
+              <p><strong>{result.outcome === "accepted" ? copy.accepted : copy.notChecked}: </strong>{result.feedback}</p>
+            ) : null}
+        </div>}
         {compare && <div className="lesson-text-feedback__comparison">
           <h3 ref={comparison} tabIndex={-1}>{copy.comparison}</h3>
           <p><strong>{copy.yourAttempt}:</strong> <span lang={language} dir="auto">{draft.trim()}</span></p>

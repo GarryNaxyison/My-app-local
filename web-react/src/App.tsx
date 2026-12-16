@@ -100,6 +100,7 @@ import { LearningNavigation } from "./components/LearningNavigation";
 import { WordCardPrint } from "./components/WordCardPrint";
 import { TodayReview } from "./components/TodayReview";
 import { LessonTextFeedback, pickOrdinaryLessonCorrection } from "./components/LessonTextFeedback";
+import { canCheckLessonText, readLessonTextRetry, requestLessonTextRetry, type LessonTextRetryAction } from "./lib/lessonTextRetry";
 import { recordLearningEvent, recordScenarioChoice } from "./lib/learningEvents";
 import { TextPractice } from "./components/TextPractice";
 import { LearningGames } from "./components/LearningGames";
@@ -1964,6 +1965,8 @@ function mistakeCategoryLabel(category: MistakeCategory, copy: (key: string, fal
   return labels[category];
 }
 
+type ActiveLessonTextRetry = LessonTextRetryAction & { messageId: string; expiresAt: number };
+
 export function App() {
   const [scope, commitSession] = useState<SessionScope>({ session: null, generation: 0, closing: false });
   const { session, generation, closing } = scope;
@@ -1971,16 +1974,25 @@ export function App() {
   const [initialAuthMarker] = useState(() => browserAuthMarker());
   const authMarker = useRef(initialAuthMarker);
   const authReloading = useRef(false);
+  const activeLessonScope = useRef<object | null>(null);
+  const activeLessonTextRetry = useRef<ActiveLessonTextRetry | null>(null);
+  const [lessonTextRetry, setLessonTextRetry] = useState<ActiveLessonTextRetry | null>(null);
+  const clearLessonTextRetry = useCallback(() => {
+    activeLessonTextRetry.current = null;
+    setLessonTextRetry(null);
+  }, []);
   const checkBrowserAuth = useCallback(() => {
     if (authReloading.current) return false;
     if (isBrowserAuthCurrent(authMarker.current)) return true;
     authReloading.current = true;
     activeNotes.current = null;
+    activeLessonScope.current = null;
+    clearLessonTextRetry();
     commitSession((current) => closeSession(current, current.generation));
     // Use a fresh page so no in-memory learner state carries over to another account.
     location.reload();
     return false;
-  }, []);
+  }, [clearLessonTextRetry]);
   const setSession = useCallback((change: SessionChange) => {
     if (checkBrowserAuth()) commitSession((current) => applySession(current, generation, change));
   }, [checkBrowserAuth, generation]);
@@ -2005,7 +2017,6 @@ export function App() {
   ]);
   const messageObjectUrlsRef = useRef<Set<string>>(new Set());
   const [activeLessonTaskId, setActiveLessonTaskId] = useState("");
-  const activeLessonScope = useRef<object | null>(null);
   const lessonAttempt = useRef<{ prompt: string; owner: string; id: string; startedAt: number } | null>(null);
   const [draft, setDraft] = useState("");
   const [savedLessonDraft, setSavedLessonDraft] = useState("");
@@ -2238,17 +2249,28 @@ export function App() {
   // The session is the only Notes source. Never render the previous account's
   // list while waiting for a post-render effect to copy the new profile.
   const owner = notesOwner(session);
-  const lessonFeedbackScope = owner ? JSON.stringify([owner, generation, user.learning_language]) : undefined;
+  const lessonFeedbackScope = owner ? JSON.stringify([owner, generation, user.learning_language, user.interface_language]) : undefined;
   const phrasebook = useMemo(() => owner ? normalizePhrasebookItems(user.phrasebook) : [], [owner, user.phrasebook]);
   useLayoutEffect(() => {
     activeNotes.current = owner ? generation : null;
     return () => { activeNotes.current = null; };
   }, [owner, generation]);
   useLayoutEffect(() => {
-    const marker = owner && !closing ? {} : null;
+    const marker = lessonFeedbackScope && !closing ? {} : null;
     activeLessonScope.current = marker;
-    return () => { if (activeLessonScope.current === marker) activeLessonScope.current = null; };
-  }, [owner, generation, closing, user.learning_language]);
+    clearLessonTextRetry();
+    return () => {
+      if (activeLessonScope.current === marker) activeLessonScope.current = null;
+      activeLessonTextRetry.current = null;
+    };
+  }, [lessonFeedbackScope, closing, clearLessonTextRetry]);
+  useEffect(() => {
+    if (!lessonTextRetry) return;
+    const expiry = window.setTimeout(() => {
+      if (activeLessonTextRetry.current === lessonTextRetry) clearLessonTextRetry();
+    }, Math.max(0, lessonTextRetry.expiresAt - Date.now()));
+    return () => window.clearTimeout(expiry);
+  }, [lessonTextRetry, clearLessonTextRetry]);
   const lessonPrompt = messages.find((message) => message.meta === "lesson" && message.details?.task_id === activeLessonTaskId && message.tone === "default")?.body;
   const lessonDraftKey = `neriva-lesson-draft:${accountKey}`;
   const lessonAttemptKey = `neriva-lesson-attempt:${accountKey}`;
@@ -2552,6 +2574,8 @@ export function App() {
   const startLesson = async () => {
     const scopeAtStart = activeLessonScope.current;
     const stillCurrent = () => Boolean(scopeAtStart) && checkBrowserAuth() && activeLessonScope.current === scopeAtStart;
+    if (!stillCurrent()) return;
+    clearLessonTextRetry();
     const payload = await runAction("lesson", () => api<ApiRecord>("/api/lesson/start", { method: "POST", body: {} }), copy("lesson_ready", "Lesson is ready."), stillCurrent);
     if (!payload || !stillCurrent()) return;
     const record = getRecord(payload);
@@ -2842,7 +2866,7 @@ export function App() {
     }, undefined, stillCurrent);
     if (!payload || (stillCurrent && !stillCurrent())) return;
     if (mode === "lesson") recordLearningEvent("answer_checked", format, performance.now() - sentAt, attempt?.id);
-    const record = getRecord(payload);
+    const { text_retry: offeredTextRetry, ...record } = getRecord(payload);
     const responseText = formatLearningRecord(record, copy, copy("done", "Done."));
     const transcript = asText(record.transcript || text || (voiceFile ? copy("voice_message", "Voice message") : imageFile ? copy("image_message", "Image message") : ""), "");
     const nextMessages = [
@@ -2855,6 +2879,37 @@ export function App() {
       id: `${Date.now()}-user`, role: "user", title: copy("you", "You"), body: transcript, meta: mode,
       details: mode === "lesson" ? { task_id: activeLessonTaskId, lesson_feedback_scope: lessonFeedbackScope } : undefined,
     });
+    if (mode === "lesson") {
+      clearLessonTextRetry();
+      const challenge = format === "text" && user.learning_language === "en" &&
+        ["ru", "en"].includes(normalizeAppLocale(user.interface_language))
+        ? readLessonTextRetry(offeredTextRetry, activeLessonTaskId) : null;
+      if (challenge && stillCurrent && pickOrdinaryLessonCorrection(text, record.mistakes)) {
+        const offer: ActiveLessonTextRetry = {
+          messageId: nextMessages[0].id,
+          expiresAt: challenge.expiresAt,
+          instruction: challenge.instruction,
+          check: async (answer, signal) => {
+            const current = () => !signal.aborted && activeLessonTextRetry.current === offer && stillCurrent();
+            if (!current()) return { outcome: "discarded" };
+            if (!canCheckLessonText(answer)) return { outcome: "transport_error" };
+            if (Date.now() >= challenge.expiresAt) {
+              clearLessonTextRetry();
+              return { outcome: "unavailable" };
+            }
+            const result = await requestLessonTextRetry(challenge, answer, signal);
+            if (!current()) return { outcome: "discarded" };
+            if (result.outcome === "unavailable" || Date.now() >= challenge.expiresAt) {
+              clearLessonTextRetry();
+              return { outcome: "unavailable" };
+            }
+            return result;
+          },
+        };
+        activeLessonTextRetry.current = offer;
+        setLessonTextRetry(offer);
+      }
+    }
     setMessages((current) => [
       ...nextMessages,
       ...current,
@@ -3409,6 +3464,10 @@ export function App() {
   }, [generation]);
 
   const saveSettings = async (payload: ApiRecord) => {
+    if ((typeof payload.interface_language === "string" && payload.interface_language !== user.interface_language) ||
+        (typeof payload.learning_language === "string" && payload.learning_language !== user.learning_language)) {
+      clearLessonTextRetry();
+    }
     return Boolean(await runAction("settings", () => api<SessionData>("/api/settings", { method: "POST", body: payload }), copy("settings_saved", "Settings saved.")));
   };
 
@@ -3476,6 +3535,7 @@ export function App() {
     const nextSession = payload as SessionData;
     if (!checkBrowserAuth()) return false;
     if (nextSession.authenticated) {
+      clearLessonTextRetry();
       if (notesOwner(nextSession) !== notesOwner(session)) authMarker.current = publishBrowserAuthChange();
       setSession(nextSession);
     } else {
@@ -3511,6 +3571,8 @@ export function App() {
   const onLogout = async () => {
     if (!checkBrowserAuth()) return;
     activeNotes.current = null;
+    activeLessonScope.current = null;
+    clearLessonTextRetry();
     commitSession((current) => closeSession(current, generation));
     setBusy("logout");
     try {
@@ -3669,6 +3731,7 @@ export function App() {
   const viewProps: ViewRendererProps = {
     activeView,
     lessonFeedbackScope,
+    lessonTextRetry,
     user,
     copy,
     busy,
@@ -5501,6 +5564,7 @@ function PaymentModal({
 type ViewRendererProps = {
   activeView: ViewId;
   lessonFeedbackScope?: string;
+  lessonTextRetry?: ActiveLessonTextRetry | null;
   user: UserProfile;
   copy: (key: string, fallback: string) => string;
   busy: string | null;
@@ -7652,6 +7716,7 @@ function ChatWorkView({
   cardKey = "",
   mode,
   lessonFeedbackScope,
+  lessonTextRetry,
   messages,
   activeLessonTaskId,
   draft,
@@ -7674,7 +7739,7 @@ function ChatWorkView({
   isPhraseSaved,
   setView,
   loadMistakes,
-}: Pick<ViewRendererProps, "lessonFeedbackScope" | "messages" | "activeLessonTaskId" | "draft" | "setDraft" | "voiceFile" | "imageFile" | "setVoiceFile" | "setImageFile" | "startLesson" | "submitLesson" | "submitPractice" | "startShadowing" | "submitShadowing" | "shadowingTarget" | "busy" | "copy" | "user" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & Partial<Pick<ViewRendererProps, "submitPronunciation">> & { cardKey?: string; mode: "lesson" | "practice" | "shadowing" }) {
+}: Pick<ViewRendererProps, "lessonFeedbackScope" | "lessonTextRetry" | "messages" | "activeLessonTaskId" | "draft" | "setDraft" | "voiceFile" | "imageFile" | "setVoiceFile" | "setImageFile" | "startLesson" | "submitLesson" | "submitPractice" | "startShadowing" | "submitShadowing" | "shadowingTarget" | "busy" | "copy" | "user" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & Partial<Pick<ViewRendererProps, "submitPronunciation">> & { cardKey?: string; mode: "lesson" | "practice" | "shadowing" }) {
   const isLesson = mode === "lesson";
   const isPractice = mode === "practice";
   const isShadowing = mode === "shadowing";
@@ -7763,7 +7828,8 @@ function ChatWorkView({
                   <h2 id="lesson-result-title">{copy("tutor_lesson_complete", "Lesson complete")}</h2>
                   {focusedCorrection && feedbackLocale ? (
                     <LessonTextFeedback key={completedMessage?.id} answer={learnerAnswer} correction={focusedCorrection}
-                      feedback={completedMessage?.body} locale={feedbackLocale} language={user.learning_language} />
+                      feedback={completedMessage?.body} locale={feedbackLocale} language={user.learning_language}
+                    serverRetry={lessonTextRetry && lessonTextRetry.messageId === completedMessage?.id ? lessonTextRetry : undefined} />
                   ) : (
                     <>
                       <p>{reviewPhrase ? copy("lesson_review_tomorrow", "Try saying the corrected phrase from memory tomorrow.") : copy("lesson_review_tomorrow_generic", "Tomorrow, try answering this task again from memory.")}</p>
