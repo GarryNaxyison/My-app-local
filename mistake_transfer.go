@@ -40,7 +40,8 @@ func (p *mistakeTransferProgress) count(stamp, correctedStamp string, cutoff tim
 func (s *sqliteStore) mistakeTransferProgress(userID int64, language string, cutoff time.Time) (mistakeTransferProgress, error) {
 	var progress mistakeTransferProgress
 	rows, err := s.db.Query(`SELECT completed_at, corrected_at FROM mistake_transfers
-		WHERE telegram_id=? AND language=?`, userID, language)
+		WHERE telegram_id=? AND language=? AND review_id NOT LIKE ? AND language<>?`,
+		userID, language, lessonTextTransferFamily+"%", lessonTextTransferLanguage)
 	if err != nil {
 		return progress, err
 	}
@@ -56,6 +57,9 @@ func (s *sqliteStore) mistakeTransferProgress(userID int64, language string, cut
 }
 
 func (s *sqliteStore) finishMistakeTransfer(userID int64, language, id string) (bool, error) {
+	if isInternalLessonTextTransferID(id) || language == lessonTextTransferLanguage {
+		return false, nil
+	}
 	result, err := s.db.Exec(`UPDATE mistake_transfers
 		SET completed_at=CASE WHEN completed_at='' THEN ? ELSE completed_at END
 		WHERE telegram_id=? AND language=? AND review_id=?`, formatDBTime(time.Now().UTC()), userID, language, id)
@@ -70,8 +74,8 @@ func (s *jsonStore) mistakeTransferProgress(userID int64, language string, cutof
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var progress mistakeTransferProgress
-	for _, item := range s.users[userID].MistakeTransfers {
-		if item.Language == language {
+	for id, item := range s.users[userID].MistakeTransfers {
+		if item.Language == language && item.Language != lessonTextTransferLanguage && !isInternalLessonTextTransferID(id) {
 			progress.count(item.CompletedAt, item.CorrectedAt, cutoff)
 		}
 	}
@@ -79,6 +83,9 @@ func (s *jsonStore) mistakeTransferProgress(userID int64, language string, cutof
 }
 
 func (s *jsonStore) finishMistakeTransfer(userID int64, language, id string) (bool, error) {
+	if isInternalLessonTextTransferID(id) || language == lessonTextTransferLanguage {
+		return false, nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	user := s.users[userID]

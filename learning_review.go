@@ -70,12 +70,13 @@ func learningReviewKeyboard(item learningReviewItem, russian bool) (map[string]a
 }
 
 type learningReviewItem struct {
-	ID       string    `json:"id"`
-	Source   string    `json:"source"`
-	LessonID string    `json:"lesson_id,omitempty"`
-	Title    string    `json:"title"`
-	DueAt    time.Time `json:"due_at"`
-	Status   string    `json:"status"`
+	ID           string                    `json:"id"`
+	Source       string                    `json:"source"`
+	LessonID     string                    `json:"lesson_id,omitempty"`
+	Title        string                    `json:"title"`
+	DueAt        time.Time                 `json:"due_at"`
+	Status       string                    `json:"status"`
+	TextTransfer *lessonTextTransferAction `json:"text_transfer,omitempty"`
 }
 
 func mistakeLearningReviewID(entry mistakeEntry) string {
@@ -166,11 +167,15 @@ func (api *webAPI) handleLearningReviews(w http.ResponseWriter, r *http.Request)
 		api.writeCurrentUserError(w, err)
 		return
 	}
-	items, err := listLearningReviews(api.bot.store, user, time.Now().UTC())
+	now := time.Now().UTC()
+	items, err := listLearningReviews(api.bot.store, user, now)
 	if err != nil {
 		log.Printf("list learning reviews: %v", err)
 		writeAPIError(w, http.StatusInternalServerError, "Unable to load learning reviews.")
 		return
+	}
+	if api.attachLessonTextTransferActions(r, user, items, now) {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

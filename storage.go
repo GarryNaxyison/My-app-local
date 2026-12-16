@@ -839,6 +839,9 @@ func (s *jsonStore) addMistakes(telegramID int64, language string, entries []mis
 		}
 		for _, e := range entries {
 			e.Language = language
+			if jsonLessonTextTransferConsumed(user.MistakeTransfers, e) {
+				continue
+			}
 			key := e.Language + "|" + e.Word + "|" + e.Correction
 			if !existing[key] {
 				user.Mistakes = append(user.Mistakes, e)

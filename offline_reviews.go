@@ -152,7 +152,7 @@ func (api *webAPI) handleOfflineReviewSync(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	for _, id := range req.CardIDs {
-		if strings.TrimSpace(id) == "" || len(id) > 4096 {
+		if strings.TrimSpace(id) == "" || len(id) > 4096 || isInternalLessonTextTransferID(strings.TrimSpace(id)) {
 			writeAPIError(w, http.StatusBadRequest, "Invalid card ID.")
 			return
 		}

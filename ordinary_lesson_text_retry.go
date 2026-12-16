@@ -29,8 +29,12 @@ type ordinaryLessonTextRetryReader interface {
 // Read receipt and current learner context together; grading must not normalize,
 // create, or write the profile (including the JSON store's last-updated time).
 func (s *sqliteStore) readOrdinaryLessonTextRetry(id int64, attempt string, now time.Time) (*ordinaryLessonTextRetrySource, error) {
+	return readSQLiteOrdinaryLessonTextRetry(s.db, id, attempt, now)
+}
+
+func readSQLiteOrdinaryLessonTextRetry(q lessonTextTransferRowReader, id int64, attempt string, now time.Time) (*ordinaryLessonTextRetrySource, error) {
 	source := &ordinaryLessonTextRetrySource{ordinaryLessonReceipt: ordinaryLessonReceipt{AttemptID: attempt}}
-	err := s.db.QueryRow(`SELECT r.learning_language,r.interface_language,r.fingerprint,r.result_json,r.expires_at,u.lesson_count
+	err := q.QueryRow(`SELECT r.learning_language,r.interface_language,r.fingerprint,r.result_json,r.expires_at,u.lesson_count
 		FROM ordinary_lesson_receipts AS r JOIN users AS u ON u.telegram_id=r.telegram_id
 		WHERE r.telegram_id=? AND r.attempt_id=? AND r.expires_at>?
 		AND r.learning_language=u.learning_language AND r.interface_language=u.interface_language
@@ -49,18 +53,21 @@ func (s *jsonStore) readOrdinaryLessonTextRetry(id int64, attempt string, now ti
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user := s.users[id]
+	return ordinaryLessonTextRetryFromUser(s.users[id], attempt, now), nil
+}
+
+func ordinaryLessonTextRetryFromUser(user userState, attempt string, now time.Time) *ordinaryLessonTextRetrySource {
 	receipt := user.LastLessonReceipt
 	if receipt == nil || receipt.AttemptID != attempt || receipt.ExpiresAt <= now.Unix() ||
 		receipt.Language != user.LearningLanguage || receipt.Interface != user.InterfaceLanguage ||
 		user.LastLessonAttemptID != "" || strings.TrimSpace(user.LastLessonPrompt) != "" {
-		return nil, nil
+		return nil
 	}
 	// A later update can replace the immutable receipt; do not give callers a
 	// slice alias into the stored result while they decode it outside the lock.
 	copy := *receipt
 	copy.Result = append(json.RawMessage(nil), receipt.Result...)
-	return &ordinaryLessonTextRetrySource{ordinaryLessonReceipt: copy, lessonCount: user.LessonCount}, nil
+	return &ordinaryLessonTextRetrySource{ordinaryLessonReceipt: copy, lessonCount: user.LessonCount}
 }
 
 type ordinaryLessonTextRetryChallenge struct {
@@ -94,12 +101,22 @@ func supportsOrdinaryLessonTextRetry(result ordinaryLessonFeedback) bool {
 }
 
 func (source *ordinaryLessonTextRetrySource) supported() bool {
+	_, ok := source.retryCorrection()
+	return ok
+}
+
+func (source *ordinaryLessonTextRetrySource) retryCorrection() (mistakeEntry, bool) {
 	if source == nil || source.Language != "en" || (source.Interface != "ru" && source.Interface != "en") ||
 		len(source.Result) > ordinaryLessonReceiptLimit || len(source.Fingerprint) != 2*sha256.Size {
-		return false
+		return mistakeEntry{}, false
 	}
 	var result ordinaryLessonFeedback
-	return json.Unmarshal(source.Result, &result) == nil && supportsOrdinaryLessonTextRetry(result)
+	if json.Unmarshal(source.Result, &result) != nil || !supportsOrdinaryLessonTextRetry(result) {
+		return mistakeEntry{}, false
+	}
+	entry := result.Mistakes[0]
+	entry.Language = source.Language
+	return entry, true
 }
 
 // The verified credential binds its auth generation, not a particular device
@@ -192,7 +209,13 @@ func (api *webAPI) handleOrdinaryLessonTextRetry(w http.ResponseWriter, r *http.
 		return
 	}
 	outcome, feedback := evaluateOrdinaryLessonTextRetry(source.Interface, req.Text)
-	writeJSON(w, http.StatusOK, map[string]string{"outcome": outcome, "feedback": feedback})
+	payload := map[string]any{"outcome": outcome, "feedback": feedback}
+	if outcome == "accepted" {
+		if enrollment := api.offerLessonTextTransferEnrollment(r, id, source); enrollment != nil {
+			payload["transfer_enrollment"] = enrollment
+		}
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func evaluateOrdinaryLessonTextRetry(locale, answer string) (string, string) {

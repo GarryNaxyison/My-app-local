@@ -199,6 +199,8 @@ func (api *webAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/lesson/start", api.handleLessonStart)
 	mux.HandleFunc("/api/lesson/answer", api.handleLessonAnswer)
 	mux.HandleFunc("/api/lesson/text-retry", api.handleOrdinaryLessonTextRetry)
+	mux.HandleFunc("/api/lesson/text-transfer/enroll", api.handleLessonTextTransferEnroll)
+	mux.HandleFunc("/api/lesson/text-transfer/check", api.handleLessonTextTransferCheck)
 	mux.HandleFunc("/api/practice", api.handlePractice)
 	mux.HandleFunc("/api/practice/text-questions", api.handleTextPracticeQuestions)
 	mux.HandleFunc("/api/shadowing/start", api.handleShadowingStart)

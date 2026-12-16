@@ -39,6 +39,8 @@ def main():
             """SELECT telegram_id, corrected_at, completed_at
                FROM mistake_transfers
                WHERE language = ? AND corrected_at <> ''
+                 AND review_id NOT LIKE 'internal:lesson-text-transfer:%'
+                 AND language <> 'internal:lesson-text-transfer:en'
                ORDER BY telegram_id, review_id""",
             (args.language,),
         )

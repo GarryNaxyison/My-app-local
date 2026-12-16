@@ -3452,10 +3452,16 @@ func (s *sqliteStore) saveUser(user userState) error {
 	if err != nil {
 		return err
 	}
+	// Read completion markers inside the same mutation transaction. A stale
+	// legacy snapshot must not resurrect a consumed correction after P2.
+	mistakes, err := protectSQLiteLessonTextTransferSnapshot(tx, user.TelegramID, user.Mistakes)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM mistakes WHERE telegram_id = ?`, user.TelegramID); err != nil {
 		return err
 	}
-	for _, item := range user.Mistakes {
+	for _, item := range mistakes {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO mistakes (telegram_id, word, language, correction, explanation, added_at) VALUES (?, ?, ?, ?, ?, ?)`,
 			user.TelegramID, item.Word, normalizeLearningLanguage(item.Language), item.Correction, item.Explanation, formatDBTime(item.AddedAt)); err != nil {
 			return err

@@ -75,9 +75,17 @@ func (s *sqliteStore) completeWebLesson(expected userState, fromVoice bool, entr
 		return errOrdinaryLessonChanged
 	}
 	for _, entry := range entries {
+		entry.Language = normalizeLearningLanguage(expected.LearningLanguage)
+		consumed, err := sqliteLessonTextTransferConsumed(tx, expected.TelegramID, entry)
+		if err != nil {
+			return err
+		}
+		if consumed {
+			continue
+		}
 		if _, err := tx.Exec(`INSERT INTO mistakes (telegram_id,word,language,correction,explanation,added_at)
 			VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING`, expected.TelegramID, entry.Word,
-			normalizeLearningLanguage(expected.LearningLanguage), entry.Correction, entry.Explanation, formatDBTime(entry.AddedAt)); err != nil {
+			entry.Language, entry.Correction, entry.Explanation, formatDBTime(entry.AddedAt)); err != nil {
 			return err
 		}
 	}
@@ -160,6 +168,9 @@ func (s *jsonStore) completeWebLesson(expected userState, fromVoice bool, entrie
 		}
 		for _, entry := range entries {
 			entry.Language = normalizeLearningLanguage(user.LearningLanguage)
+			if jsonLessonTextTransferConsumed(previous.MistakeTransfers, entry) {
+				continue
+			}
 			key := [3]string{entry.Language, entry.Word, entry.Correction}
 			if !existing[key] {
 				user.Mistakes = append(user.Mistakes, entry)
