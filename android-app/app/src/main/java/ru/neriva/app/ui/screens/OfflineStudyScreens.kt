@@ -100,10 +100,15 @@ internal fun TravelScreen(nav: NavHostController) = StudyPage(nav, R.string.trip
 internal fun OfflineScreen(nav: NavHostController, localOnly: Boolean = false) =
     StudyPage(nav, R.string.offline_decks) { owner, state, save ->
         val app = NERIVAApp.instance
-        var editing by remember { mutableStateOf(false) }
-        if (editing && !localOnly) {
-            DeckPicker(owner, state.cards, { editing = false }) { cards ->
-                if (save { it.copy(cards = cards, position = 0) }) editing = false
+        val actor by app.phrasebookAccounts.active.collectAsState()
+        val active = actor?.takeIf { it.owner == owner }
+        var editing by remember(active) { mutableStateOf(false) }
+        if (editing && !localOnly && active != null) {
+            key(active) {
+                DeckPicker(active, state.cards, { editing = false }) { cards ->
+                    if (app.phrasebookAccounts.active.value === active &&
+                        save { it.copy(cards = cards, position = 0) }) editing = false
+                }
             }
         } else {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
@@ -136,14 +141,14 @@ internal fun OfflineScreen(nav: NavHostController, localOnly: Boolean = false) =
                     Text(stringResource(R.string.study_pending, state.pending.size))
                     if (!localOnly) TextButton(onClick = app::syncStudy) { Text(stringResource(R.string.study_sync)) }
                 }
-                if (!localOnly) OutlinedButton(onClick = { editing = true }) { Text(stringResource(R.string.study_choose)) }
+                if (!localOnly) OutlinedButton(onClick = { editing = true }, enabled = active != null) { Text(stringResource(R.string.study_choose)) }
             }
         }
     }
 
 @Composable
 private fun ColumnScope.DeckPicker(
-    owner: String, saved: List<StudyCard>, cancel: () -> Unit, onSave: (List<StudyCard>) -> Unit,
+    actor: PhrasebookActor, saved: List<StudyCard>, cancel: () -> Unit, onSave: (List<StudyCard>) -> Unit,
 ) {
     val app = NERIVAApp.instance
     var options by remember { mutableStateOf(saved) }
@@ -155,9 +160,14 @@ private fun ColumnScope.DeckPicker(
         loading = true
         failed = false
         try {
-            val phrases = app.apiClient.getPhrasebook().items.orEmpty()
-            val words = studyWords { page -> app.apiClient.vocabulary(page, 10) }
-            if (app.study.owner == owner) options = (studyCards(phrases, words) + saved).distinctBy { it.id }
+            val phrases = app.phrasebookRepo.loadForStudy(actor)
+            val words = studyWords { page ->
+                check(app.phrasebookAccounts.active.value === actor)
+                app.apiClient.vocabulary(page, 10)
+            }
+            if (app.phrasebookAccounts.active.value === actor && app.study.owner == actor.owner) {
+                options = (studyCards(phrases, words) + saved).distinctBy { it.id }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

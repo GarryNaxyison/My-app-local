@@ -63,7 +63,11 @@ declare global {
     ym?: (...args: unknown[]) => void;
   }
 }
-import { ApiError, api, apiForm, loadSession, logout } from "./lib/api";
+import { ApiError, api, apiForm, logout } from "./lib/api";
+import {
+  applyNotes, applySession, BROWSER_AUTH_CHANGE_KEY, browserAuthMarker, closeSession, isBrowserAuthCurrent,
+  notesOwner, publishBrowserAuthChange, type SessionChange, type SessionScope,
+} from "./lib/scopedSession";
 import type {
   AiTutorResponse,
   AiTutorCompletedLesson,
@@ -1632,17 +1636,6 @@ function readPaymentHistory(key: string): PaymentHistoryItem[] {
   }
 }
 
-function readPhrasebook(key: string): PhrasebookItem[] {
-  try {
-    const value = localStorage.getItem(key);
-    if (!value) return [];
-    const parsed = JSON.parse(value);
-    return normalizePhrasebookItems(parsed);
-  } catch {
-    return [];
-  }
-}
-
 function normalizePhrasebookItems(value: unknown): PhrasebookItem[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -1971,7 +1964,25 @@ function mistakeCategoryLabel(category: MistakeCategory, copy: (key: string, fal
 }
 
 export function App() {
-  const [session, setSession] = useState<SessionData | null>(null);
+  const [scope, commitSession] = useState<SessionScope>({ session: null, generation: 0, closing: false });
+  const { session, generation, closing } = scope;
+  const activeNotes = useRef<number | null>(null);
+  const [initialAuthMarker] = useState(() => browserAuthMarker());
+  const authMarker = useRef(initialAuthMarker);
+  const authReloading = useRef(false);
+  const checkBrowserAuth = useCallback(() => {
+    if (authReloading.current) return false;
+    if (isBrowserAuthCurrent(authMarker.current)) return true;
+    authReloading.current = true;
+    activeNotes.current = null;
+    commitSession((current) => closeSession(current, current.generation));
+    // Use a fresh page so no in-memory learner state carries over to another account.
+    location.reload();
+    return false;
+  }, []);
+  const setSession = useCallback((change: SessionChange) => {
+    if (checkBrowserAuth()) commitSession((current) => applySession(current, generation, change));
+  }, [checkBrowserAuth, generation]);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [activeView, setActiveView] = useState<ViewId>(() => normalizeView(new URLSearchParams(location.search).get("view")));
   const [notFoundPath, setNotFoundPath] = useState(() => currentNotFoundPath());
@@ -1987,7 +1998,7 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const pendingActionsRef = useRef(new Set<string>());
   const updateSafeRef = useRef(false);
-  const [status, setStatus] = useState<{ kind: StatusKind; text: string } | null>(null);
+  const [status, setStatus] = useState<{ kind: StatusKind; text: string; notesGeneration?: number } | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     panelMessage(appCopy("ru", "ready_body"), "default", appCopy("ru", "ready_title")),
   ]);
@@ -2030,7 +2041,6 @@ export function App() {
   const [payment, setPayment] = useState<PaymentState | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<PaymentNotice | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<PaymentHistoryItem[]>([]);
-  const [phrasebook, setPhrasebook] = useState<PhrasebookItem[]>([]);
   const [habitLog, setHabitLog] = useState<Record<string, HabitDay>>({});
 
   useEffect(() => {
@@ -2117,10 +2127,24 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const check = () => { checkBrowserAuth(); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === BROWSER_AUTH_CHANGE_KEY || event.key === null) check();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", check);
+    check();
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [checkBrowserAuth]);
+
+  useEffect(() => {
     let cancelled = false;
-    loadSession()
+    api<SessionData>("/api/session", { cache: "no-store" })
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || !checkBrowserAuth()) return;
         setSession(data);
         const activeLessonPrompt = cleanAppText(data.user?.active_lesson_prompt).trim();
         if (activeLessonPrompt) {
@@ -2209,6 +2233,14 @@ export function App() {
   };
 
   const accountKey = asText(session?.account?.login || user.telegram_account?.id || "guest", "guest");
+  // The session is the only Notes source. Never render the previous account's
+  // list while waiting for a post-render effect to copy the new profile.
+  const owner = notesOwner(session);
+  const phrasebook = useMemo(() => owner ? normalizePhrasebookItems(user.phrasebook) : [], [owner, user.phrasebook]);
+  useLayoutEffect(() => {
+    activeNotes.current = owner ? generation : null;
+    return () => { activeNotes.current = null; };
+  }, [owner, generation]);
   const lessonPrompt = messages.find((message) => message.meta === "lesson" && message.details?.task_id === activeLessonTaskId && message.tone === "default")?.body;
   const lessonDraftKey = `neriva-lesson-draft:${accountKey}`;
   const lessonAttemptKey = `neriva-lesson-attempt:${accountKey}`;
@@ -2276,15 +2308,13 @@ export function App() {
   useEffect(() => {
     if (!session?.authenticated) return;
     setPaymentHistory(readPaymentHistory(paymentHistoryKey));
-    const serverPhrasebook = normalizePhrasebookItems(user.phrasebook);
-    setPhrasebook(serverPhrasebook);
     const serverHabitLog = normalizeHabitLogValue(user.habit_log);
     const localHabitLog = readHabitLog(habitKey);
     const mergedHabitLog = { ...localHabitLog, ...serverHabitLog };
     setHabitLog(mergedHabitLog);
     localStorage.setItem(habitKey, JSON.stringify(mergedHabitLog));
     if (!localStorage.getItem(onboardingKey)) setOnboardingOpen(true);
-  }, [session?.authenticated, paymentHistoryKey, habitKey, onboardingKey, user.phrasebook, user.habit_log]);
+  }, [session?.authenticated, paymentHistoryKey, habitKey, onboardingKey, user.habit_log]);
 
   useEffect(() => {
     if (!session?.authenticated) return;
@@ -2307,10 +2337,20 @@ export function App() {
     [paymentHistoryKey],
   );
 
+  const noteError = useCallback((error: unknown, text: string) => {
+    if (!checkBrowserAuth() || activeNotes.current !== generation) return;
+    if (error instanceof ApiError && error.status === 401) {
+      activeNotes.current = null;
+      setSession({ authenticated: false });
+      return;
+    }
+    setStatus({ kind: "error", text, notesGeneration: generation });
+  }, [checkBrowserAuth, generation, setSession]);
+
   const savePhrase = useCallback(
     async (phrase: string, source: PhrasebookSource, details?: ApiRecord) => {
       const cleaned = cleanAppText(phrase).trim();
-      if (!cleaned) return;
+      if (!cleaned || !checkBrowserAuth() || activeNotes.current !== generation) return;
       const translation = cleanAppText(recordField(details || {}, ["translation", "prompt", "message"]));
       const rawNote = cleanAppText(recordField(details || {}, ["note", "context"]));
       const note = samePhrasebookText(rawNote, translation) || samePhrasebookText(rawNote, cleaned) ? "" : rawNote;
@@ -2325,35 +2365,38 @@ export function App() {
       };
       try {
         const payload = await api<ApiRecord>("/api/phrasebook", { method: "POST", body: item });
+        if (!checkBrowserAuth() || activeNotes.current !== generation) return;
         const serverItems = Array.isArray(payload.items) ? normalizePhrasebookItems(payload.items) : [];
         const confirmed = serverItems.some((entry) => phrasebookKey(entry.phrase) === phrasebookKey(cleaned));
         if (!confirmed) throw new Error("Phrasebook did not confirm the saved item");
-        setPhrasebook(serverItems);
-        setStatus({ kind: "ok", text: copy("phrase_saved", "Фраза добавлена в заметки") });
-      } catch {
-        setStatus({ kind: "error", text: copy("phrase_save_failed", "Не удалось сохранить заметку. Попробуйте ещё раз.") });
+        commitSession((current) => applyNotes(current, generation, serverItems));
+        setStatus({ kind: "ok", notesGeneration: generation, text: copy("phrase_saved", "Фраза добавлена в заметки") });
+      } catch (error) {
+        noteError(error, copy("phrase_save_failed", "Не удалось сохранить заметку. Попробуйте ещё раз."));
       }
     },
-    [copy, user.learning_language],
+    [checkBrowserAuth, copy, generation, noteError, user.learning_language],
   );
 
   const savedPhraseKeys = useMemo(() => new Set(phrasebook.map((item) => phrasebookKey(item.phrase)).filter(Boolean)), [phrasebook]);
   const isPhraseSaved = useCallback((phrase: string) => savedPhraseKeys.has(phrasebookKey(phrase)), [savedPhraseKeys]);
 
   const removePhrase = useCallback(
-    (id: string) => {
-      setPhrasebook((current) => {
-        const next = current.filter((item) => item.id !== id);
-        return next;
-      });
-      void api<ApiRecord>(`/api/phrasebook?id=${encodeURIComponent(id)}`, { method: "DELETE" })
-        .then((payload) => {
-          const next = normalizePhrasebookItems(payload.items);
-          setPhrasebook(next);
-        })
-        .catch(() => undefined);
+    async (id: string) => {
+      if (!checkBrowserAuth() || activeNotes.current !== generation) return;
+      try {
+        const payload = await api<ApiRecord>(`/api/phrasebook?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (!checkBrowserAuth() || activeNotes.current !== generation) return;
+        // Go may encode the last deletion as a nil slice (items: null).
+        if (payload.items !== null && !Array.isArray(payload.items)) throw new Error("Missing Notes response");
+        const next = normalizePhrasebookItems(payload.items);
+        if (next.some((item) => item.id === id)) throw new Error("Deletion was not confirmed");
+        commitSession((current) => applyNotes(current, generation, next));
+      } catch (error) {
+        noteError(error, copy("request_failed", "Request failed"));
+      }
     },
-    [],
+    [checkBrowserAuth, copy, generation, noteError],
   );
 
   const claimDailyBonus = async () => {
@@ -2439,7 +2482,8 @@ export function App() {
   };
 
   const refreshSession = async () => {
-    const next = await loadSession();
+    const next = await api<SessionData>("/api/session", { cache: "no-store" });
+    if (!checkBrowserAuth()) return null;
     setSession(next);
     return next;
   };
@@ -2473,7 +2517,8 @@ export function App() {
     setStatus(null);
     try {
       const payload = await action();
-      absorbPayload(payload, {
+      // Telegram verification applies its full session below, not a partial user first.
+      if (label !== "telegram-code-verify") absorbPayload(payload, {
         preserveLanguage: label === "daily-bonus",
         suppressXPGain: label === "daily-bonus",
         rewardTitle: label === "tutor" ? copy("ai_tutor", "AI Tutor") : undefined,
@@ -3331,7 +3376,7 @@ export function App() {
       void refreshSession().catch(() => undefined);
     }, 15 * 60 * 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [generation]);
 
   const saveSettings = async (payload: ApiRecord) => {
     return Boolean(await runAction("settings", () => api<SessionData>("/api/settings", { method: "POST", body: payload }), copy("settings_saved", "Settings saved.")));
@@ -3399,7 +3444,9 @@ export function App() {
     );
     if (!payload) return false;
     const nextSession = payload as SessionData;
+    if (!checkBrowserAuth()) return false;
     if (nextSession.authenticated) {
+      if (notesOwner(nextSession) !== notesOwner(session)) authMarker.current = publishBrowserAuthChange();
       setSession(nextSession);
     } else {
       await refreshSession().catch(() => undefined);
@@ -3432,13 +3479,16 @@ export function App() {
   };
 
   const onLogout = async () => {
+    if (!checkBrowserAuth()) return;
+    activeNotes.current = null;
+    commitSession((current) => closeSession(current, generation));
     setBusy("logout");
     try {
       await logout();
+      authMarker.current = publishBrowserAuthChange();
       clearOfflineOwner();
     } finally {
       setPremiumPlans(null);
-      setSession(null);
       location.replace(appLoginPath);
     }
   };
@@ -3551,7 +3601,7 @@ export function App() {
   }, [activeView, session?.authenticated]);
 
   const authStandalone = isAuthStandaloneRoute();
-  if (sessionLoading) return <LoadingScreen theme={theme} />;
+  if (sessionLoading || closing) return <LoadingScreen theme={theme} />;
   if (!session && !navigator.onLine) {
     const russian = pwaUsesRussian();
     return (
@@ -3570,7 +3620,10 @@ export function App() {
       location.replace("/app");
       return <LoadingScreen theme={theme} />;
     }
-    return <AuthStandaloneView session={session} theme={theme} setTheme={setTheme} onAuthenticated={setSession} />;
+    return <AuthStandaloneView session={session} theme={theme} setTheme={setTheme} onAuthenticated={(data) => {
+        authMarker.current = publishBrowserAuthChange();
+        setSession(data);
+      }} />;
   }
   if (!session?.authenticated || !session.user) {
     const params = new URLSearchParams(location.search);
@@ -3760,7 +3813,7 @@ export function App() {
             busy={busy}
           />
         ) : null}
-        {status ? <StatusBanner kind={status.kind} text={status.text} onClose={() => setStatus(null)} /> : null}
+        {status && (status.notesGeneration === undefined || status.notesGeneration === generation) ? <StatusBanner kind={status.kind} text={status.text} onClose={() => setStatus(null)} /> : null}
         {xpGain ? (
           <div className="xp-gain-pop-v2" role="status" aria-live="polite">
             <span className="xp-gain-pop-v2__burst" aria-hidden="true"><Sparkles size={26} /></span>
@@ -3837,7 +3890,7 @@ export function App() {
                 <div><span className="eyebrow">NERIVA · {copy("learning_group", "Learning")}</span><h1>{activeItem.label}</h1></div>
                 <span className="learning-page-heading__level">{(user.learning_language || "en").toUpperCase()} · {user.level || "A1"}</span>
               </header>
-              <ViewRenderer {...viewProps} />
+              <ViewRenderer key={activeView === "phrasebook" || activeView === "offline" ? generation : undefined} {...viewProps} />
             </>
           )}
         </main>
@@ -7246,6 +7299,11 @@ function formatOfflineDeckTxt(deck: OfflineDeckItem[], copy: (key: string, fallb
 
 function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, loadMistakes, busy, copy, session, user }: ViewRendererProps) {
   const owner = asText(session.account?.login || user.telegram_account?.id);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const deckKey = `poliglot-offline-deck-v2:${owner}`;
   const [deck, setDeck] = useState<OfflineDeckItem[] | null>(() => {
     try {
@@ -7304,6 +7362,7 @@ function OfflineDecksView({ vocabulary, mistakes, phrasebook, loadVocabulary, lo
     try {
       const options = { navigate: false, requireItems: true };
       const [words, repairs] = await Promise.all([loadVocabulary(0, options), loadMistakes(options)]);
+      if (!mounted.current) return;
       const next = buildOfflineDeck(words, repairs, phrasebook);
       if (!next.length && saved?.length) {
         setSaveError(true);

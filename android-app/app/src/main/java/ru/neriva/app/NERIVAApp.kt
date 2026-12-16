@@ -9,6 +9,7 @@ import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import ru.neriva.app.data.api.NerivaApi
 import ru.neriva.app.data.api.sendStudyEvent
 import ru.neriva.app.data.api.NerivaApiClient
@@ -17,6 +18,7 @@ import ru.neriva.app.data.db.NerivaDatabase
 import ru.neriva.app.data.repo.AuthRepository
 import ru.neriva.app.data.repo.NerivaPhrasebookRemoteDataSource
 import ru.neriva.app.data.repo.PhrasebookRepository
+import ru.neriva.app.data.repo.PhrasebookAccounts
 import ru.neriva.app.data.repo.SessionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +60,16 @@ class NERIVAApp : Application() {
     lateinit var apiClient: NerivaApi
     lateinit var authRepo: AuthRepository
     lateinit var sessionRepo: SessionRepository
-    lateinit var phrasebookRepo: PhrasebookRepository
+    internal lateinit var phrasebookRepo: PhrasebookRepository
+    internal val phrasebookAccounts = PhrasebookAccounts()
+
+    internal fun phrasebookCookie() = cookieJar.cookieHeader(NOTES_URL)
+
+    internal fun clearMatchingSession(expected: String): Boolean {
+        val cleared = cookieJar.clearMatching(NOTES_URL, expected)
+        if (cleared) authRepo.clearLocalSession()
+        return cleared
+    }
     lateinit var database: NerivaDatabase
     lateinit var encryptedPrefs: EncryptedSharedPreferences
     lateinit var cookieJar: PersistentCookieJar
@@ -99,7 +110,7 @@ class NERIVAApp : Application() {
         cookieJar = PersistentCookieJar(encryptedPrefs)
         sharedHttpClient = NerivaApiClient.buildClient(cookieJar)
         apiClient = NerivaApiClient.create(
-            baseUrl = "https://api.neriva.ru/",
+            baseUrl = API_BASE_URL,
             cookieJar = cookieJar
         )
 
@@ -116,12 +127,20 @@ class NERIVAApp : Application() {
                 override fun onAvailable(network: Network) = syncStudy()
             },
         )
-        authRepo = AuthRepository(apiClient, encryptedPrefs)
+        val scopedAccount = NerivaApiClient.createPhrasebook(API_BASE_URL, sharedHttpClient)
+        authRepo = AuthRepository(apiClient, encryptedPrefs, scopedAccount)
         sessionRepo = SessionRepository(apiClient)
-        phrasebookRepo = PhrasebookRepository(NerivaPhrasebookRemoteDataSource(apiClient), database.phrasebookDao())
+        phrasebookRepo = PhrasebookRepository(
+            NerivaPhrasebookRemoteDataSource(scopedAccount),
+            database.phrasebookDao(),
+            phrasebookAccounts.active,
+            phrasebookAccounts.cacheBarrier,
+        )
     }
 
     companion object {
+        private const val API_BASE_URL = "https://api.neriva.ru/"
+        private val NOTES_URL = (API_BASE_URL + "api/phrasebook").toHttpUrl()
         lateinit var instance: NERIVAApp
             private set
 

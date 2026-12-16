@@ -38,6 +38,17 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
         prefs.edit().remove("cookies_json").apply()
     }
 
+    @Synchronized
+    internal fun cookieHeader(url: HttpUrl): String =
+        loadForRequest(url).filter { it.matches(url) }.joinToString("; ") { "${it.name}=${it.value}" }
+
+    @Synchronized
+    internal fun clearMatching(url: HttpUrl, expected: String): Boolean {
+        if (expected.isEmpty() || cookieHeader(url) != expected) return false
+        clear()
+        return true
+    }
+
     private fun save() {
         prefs.edit().apply {
             val all = cookies.flatMap { (host, list) ->
@@ -101,6 +112,14 @@ object NerivaApiClient {
         // Go encodes absent slices as null. Use the declared defaults on optional fields.
         coerceInputValues = true
     }
+
+    internal fun createPhrasebook(baseUrl: String, shared: OkHttpClient): PhrasebookApi =
+        Retrofit.Builder()
+            .baseUrl(normalizeBaseUrl(baseUrl))
+            .client(shared.newBuilder().cookieJar(CookieJar.NO_COOKIES)
+                .followRedirects(false).followSslRedirects(false).build())
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build().create(PhrasebookApi::class.java)
 
     /** Build a Retrofit API backed by [cookieJar]. */
     fun create(baseUrl: String, cookieJar: PersistentCookieJar): NerivaApi {

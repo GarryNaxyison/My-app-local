@@ -148,8 +148,13 @@ internal class StudyStore(
     }
 
     @Synchronized fun clearActive(delete: Boolean = false) {
-        if (delete) owner?.let { put(key(it), null) }
+        if (delete) owner?.let { deleteProfile(it) }
         activate(null)
+    }
+
+    @Synchronized fun deleteProfile(id: String) {
+        put(key(id), null)
+        if (owner == id) activate(null)
     }
 
     @Synchronized fun read(id: String): StudyState {

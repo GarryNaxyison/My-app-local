@@ -290,12 +290,18 @@ fun AuthScreen(
                         isLoading = true; error = null
                         scope.launch {
                             try {
-                                if (mode == "login") {
-                                    app.authRepo.login(login.trim(), password, token)
-                                } else {
-                                    app.authRepo.register(login.trim(), password, passwordConfirm,
-                                        referralCode = inviteCode(inviteExpanded, referral), captchaToken = token)
+                                val change = checkNotNull(app.phrasebookAccounts.beginChange())
+                                try {
+                                    if (mode == "login") {
+                                        app.authRepo.login(login.trim(), password, token)
+                                    } else {
+                                        app.authRepo.register(login.trim(), password, passwordConfirm,
+                                            referralCode = inviteCode(inviteExpanded, referral), captchaToken = token)
+                                    }
+                                } finally {
+                                    app.phrasebookAccounts.finish(change)
                                 }
+                                app.study.clearActive()
                                 onAuthSuccess()
                             } catch (e: Exception) {
                                 error = strings.getString(when ((e as? retrofit2.HttpException)?.code()) {

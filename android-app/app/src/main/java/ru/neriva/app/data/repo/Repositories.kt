@@ -8,10 +8,19 @@ import ru.neriva.app.data.db.PhrasebookDao
 import ru.neriva.app.data.db.PhrasebookEntity
 import ru.neriva.app.data.model.*
 import android.content.SharedPreferences
+import java.security.MessageDigest
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-class AuthRepository(
+class AuthRepository internal constructor(
     private val api: NerivaApi,
-    private val prefs: SharedPreferences
+    private val prefs: SharedPreferences,
+    private val scoped: PhrasebookApi
 ) {
     suspend fun login(login: String, password: String, captchaToken: String? = null): SessionData {
         val resp = api.login(LoginRequest(login = login, password = password, captchaToken = captchaToken))
@@ -31,13 +40,21 @@ class AuthRepository(
         return resp
     }
 
-    suspend fun logout() {
-        try { api.logout() } catch (_: Exception) {}
-        prefs.edit().remove(WeeklyExample.KEY).putBoolean("logged_in", false).apply()
+    internal suspend fun logout(actor: PhrasebookActor) {
+        try {
+            scoped.logout(actor.cookie)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The UI still closes the matching local session if the server is unreachable.
+        }
     }
 
-    suspend fun deleteAccount(currentPassword: String) {
-        check(api.deleteAccount(DeleteAccountRequest(currentPassword)).ok)
+    internal suspend fun deleteAccount(actor: PhrasebookActor, currentPassword: String) {
+        check(scoped.deleteAccount(actor.cookie, DeleteAccountRequest(currentPassword)).ok)
+    }
+
+    internal fun clearLocalSession() {
         prefs.edit().remove(WeeklyExample.KEY).putBoolean("logged_in", false).apply()
     }
 
@@ -157,37 +174,85 @@ class MistakesRepository(private val api: NerivaApi) {
     suspend fun clearAll() = api.clearMistakes()
 }
 
-interface PhrasebookRemoteDataSource {
-    suspend fun getPhrasebook(): PhrasebookResponse
-    suspend fun saveSuggestion(request: PhraseSuggestion): PhrasebookResponse
-    suspend fun savePhrase(request: PhraseSaveRequest): OkResponse
-    suspend fun deletePhrase(id: String): OkResponse
+internal interface PhrasebookRemoteDataSource {
+    suspend fun getPhrasebook(actor: PhrasebookActor): PhrasebookResponse
+    suspend fun saveSuggestion(actor: PhrasebookActor, request: PhraseSuggestion): PhrasebookResponse
+    suspend fun savePhrase(actor: PhrasebookActor, request: PhraseSaveRequest): OkResponse
+    suspend fun deletePhrase(actor: PhrasebookActor, id: String): OkResponse
 }
 
-class NerivaPhrasebookRemoteDataSource(private val api: NerivaApi) : PhrasebookRemoteDataSource {
-    override suspend fun getPhrasebook(): PhrasebookResponse = api.getPhrasebook()
-    override suspend fun saveSuggestion(request: PhraseSuggestion) = api.saveSuggestion(request)
-    override suspend fun savePhrase(request: PhraseSaveRequest): OkResponse = api.savePhrase(request)
-    override suspend fun deletePhrase(id: String): OkResponse = api.deletePhrase(id)
+internal class NerivaPhrasebookRemoteDataSource(private val api: PhrasebookApi) : PhrasebookRemoteDataSource {
+    override suspend fun getPhrasebook(actor: PhrasebookActor) = api.getPhrasebook(actor.cookie)
+    override suspend fun saveSuggestion(actor: PhrasebookActor, request: PhraseSuggestion) = api.saveSuggestion(actor.cookie, request)
+    override suspend fun savePhrase(actor: PhrasebookActor, request: PhraseSaveRequest) = api.savePhrase(actor.cookie, request)
+    override suspend fun deletePhrase(actor: PhrasebookActor, id: String) = api.deletePhrase(actor.cookie, id)
 }
 
-class PhrasebookRepository(
+internal fun phrasebookProfile(owner: String): String =
+    MessageDigest.getInstance("SHA-256").digest(owner.toByteArray())
+        .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+
+internal class PhrasebookRepository(
     private val remote: PhrasebookRemoteDataSource,
     private val dao: PhrasebookDao,
+    private val actors: StateFlow<PhrasebookActor?>,
+    private val writes: Mutex = Mutex(),
 ) {
-    suspend fun saveSuggestion(phrase: String, source: String) {
-        val request = PhraseSuggestion(phrase.trim(), source)
-        require(request.phrase.isNotEmpty() && source in setOf("lesson", "practice"))
-        val items = remote.saveSuggestion(request).items.orEmpty()
-        check(items.any { it.id.isNotBlank() && it.phrase.equals(request.phrase, ignoreCase = true) })
-        dao.replaceAll(items.map { it.toEntity() })
+    private fun current() = checkNotNull(actors.value)
+    private fun checkActor(actor: PhrasebookActor) = check(actors.value === actor)
+
+    suspend fun clearProfile(cacheOwner: String) = writes.withLock {
+        dao.clear(phrasebookProfile(cacheOwner))
     }
 
-    suspend fun getCached(): List<PhrasebookEntity> = dao.getAll()
+    private suspend fun cache(
+        actor: PhrasebookActor, items: List<PhrasebookItem>, onlyIfEmpty: Boolean = false,
+    ) = writes.withLock {
+        checkActor(actor)
+        val profile = phrasebookProfile(actor.cacheOwner)
+        if (onlyIfEmpty && dao.getAll(profile).isNotEmpty()) return@withLock
+        checkActor(actor)
+        dao.replaceAll(profile, items.map { it.toEntity(profile) })
+        checkActor(actor)
+    }
 
-    suspend fun refresh() {
-        val cachedItems = remote.getPhrasebook().items.orEmpty().map { it.toEntity() }
-        dao.replaceAll(cachedItems)
+    suspend fun saveSuggestion(phrase: String, source: String, actor: PhrasebookActor = current()) =
+        actor.requests.withLock {
+            checkActor(actor)
+            val request = PhraseSuggestion(phrase.trim(), source)
+            require(request.phrase.isNotEmpty() && source in setOf("lesson", "practice"))
+            val items = remote.saveSuggestion(actor, request).items.orEmpty()
+            check(items.any { it.id.isNotBlank() && it.phrase.equals(request.phrase, ignoreCase = true) })
+            cache(actor, items)
+        }
+
+    suspend fun getCached(): List<PhrasebookEntity> {
+        val actor = actors.value ?: return emptyList()
+        return dao.getAll(phrasebookProfile(actor.cacheOwner)).takeIf { actors.value === actor }.orEmpty()
+    }
+
+    suspend fun refreshIfEmpty(actor: PhrasebookActor = current()) = actor.requests.withLock {
+        checkActor(actor)
+        if (dao.getAll(phrasebookProfile(actor.cacheOwner)).isEmpty()) {
+            checkActor(actor)
+            cache(actor, remote.getPhrasebook(actor).items.orEmpty(), onlyIfEmpty = true)
+        }
+    }
+
+    suspend fun loadForStudy(actor: PhrasebookActor): List<PhrasebookItem> = actor.requests.withLock {
+        checkActor(actor)
+        val items = remote.getPhrasebook(actor).items.orEmpty()
+        checkActor(actor)
+        items
+    }
+
+    suspend fun refresh(actor: PhrasebookActor = current()) = actor.requests.withLock {
+        reloadLocked(actor)
+    }
+
+    private suspend fun reloadLocked(actor: PhrasebookActor) {
+        checkActor(actor)
+        cache(actor, remote.getPhrasebook(actor).items.orEmpty())
     }
 
     suspend fun save(
@@ -196,19 +261,34 @@ class PhrasebookRepository(
         note: String? = null,
         source: String? = null,
         language: String? = null,
-    ) {
-        remote.savePhrase(PhraseSaveRequest(phrase, translation, note, source, language))
-        refresh()
+        actor: PhrasebookActor = current(),
+    ) = actor.requests.withLock {
+        checkActor(actor)
+        check(remote.savePhrase(actor, PhraseSaveRequest(phrase, translation, note, source, language)).ok)
+        reloadLocked(actor)
     }
 
-    suspend fun delete(id: String) {
-        remote.deletePhrase(id)
-        refresh()
+    suspend fun delete(id: String, actor: PhrasebookActor = current()) = actor.requests.withLock {
+        checkActor(actor)
+        check(remote.deletePhrase(actor, id).ok)
+        reloadLocked(actor)
     }
 
-    fun observeAll() = dao.observeAll()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun observeAll() = observe(followActive = true, expected = null)
 
-    private fun PhrasebookItem.toEntity() = PhrasebookEntity(
+    fun observeAll(actor: PhrasebookActor?) = observe(followActive = false, expected = actor)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun observe(followActive: Boolean, expected: PhrasebookActor?) = actors.flatMapLatest { actor ->
+        if (actor == null || (!followActive && actor !== expected)) flowOf(emptyList()) else
+            dao.observeAll(phrasebookProfile(actor.cacheOwner)).map { rows ->
+                if (actors.value === actor) rows else emptyList()
+            }
+    }.buffer(0)
+
+    private fun PhrasebookItem.toEntity(profile: String) = PhrasebookEntity(
+        profile = profile,
         id = id,
         phrase = phrase,
         translation = translation,

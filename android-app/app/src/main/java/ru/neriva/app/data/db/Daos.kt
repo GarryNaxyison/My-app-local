@@ -9,27 +9,22 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PhrasebookDao {
-    @Query("SELECT * FROM phrasebook ORDER BY createdAt DESC")
-    fun observeAll(): Flow<List<PhrasebookEntity>>
+    @Query("SELECT * FROM phrasebook WHERE profile = :profile ORDER BY createdAt DESC")
+    fun observeAll(profile: String): Flow<List<PhrasebookEntity>>
 
-    @Query("SELECT * FROM phrasebook ORDER BY createdAt DESC")
-    suspend fun getAll(): List<PhrasebookEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(item: PhrasebookEntity)
+    @Query("SELECT * FROM phrasebook WHERE profile = :profile ORDER BY createdAt DESC")
+    suspend fun getAll(profile: String): List<PhrasebookEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<PhrasebookEntity>)
 
-    @Query("DELETE FROM phrasebook WHERE id = :id")
-    suspend fun delete(id: String)
-
-    @Query("DELETE FROM phrasebook")
-    suspend fun clear()
+    @Query("DELETE FROM phrasebook WHERE profile = :profile")
+    suspend fun clear(profile: String)
 
     @Transaction
-    suspend fun replaceAll(items: List<PhrasebookEntity>) {
-        clear()
+    suspend fun replaceAll(profile: String, items: List<PhrasebookEntity>) {
+        require(items.all { it.profile == profile })
+        clear(profile)
         insertAll(items)
     }
 }

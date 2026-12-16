@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import ru.neriva.app.data.repo.PhrasebookActor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -440,9 +442,22 @@ fun VocabularyScreen(navController: androidx.navigation.NavHostController) {
 
 @Composable
 fun PhrasebookScreen(navController: androidx.navigation.NavHostController) {
+    val actor by NERIVAApp.instance.phrasebookAccounts.active.collectAsState()
+    val active = actor
+    if (active == null) {
+        ScreenScaffold(stringResource(R.string.phrasebook), navController) { padding ->
+            Text(stringResource(R.string.request_failed), Modifier.padding(padding).padding(16.dp))
+        }
+        return
+    }
+    key(active) { ProfileNotes(navController, active) }
+}
+
+@Composable
+private fun ProfileNotes(navController: androidx.navigation.NavHostController, actor: PhrasebookActor) {
     val app = NERIVAApp.instance
     val scope = rememberCoroutineScope()
-    val phrases by app.phrasebookRepo.observeAll().collectAsState(initial = emptyList())
+    val phrases by remember(app, actor) { app.phrasebookRepo.observeAll(actor) }.collectAsState(initial = emptyList())
     var phrase by remember { mutableStateOf("") }
     var translation by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -455,7 +470,9 @@ fun PhrasebookScreen(navController: androidx.navigation.NavHostController) {
             loading = true
             error = null
             try {
-                app.phrasebookRepo.refresh()
+                app.phrasebookRepo.refresh(actor)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 error = e.message ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.request_failed)
             } finally {
@@ -507,11 +524,14 @@ fun PhrasebookScreen(navController: androidx.navigation.NavHostController) {
                                             translation = translation.trim().ifBlank { null },
                                             note = note.trim().ifBlank { null },
                                             source = "manual",
+                                            actor = actor,
                                             language = ru.neriva.app.LanguageManager.getLearningLanguage(NERIVAApp.context()),
                                         )
                                         phrase = ""
                                         translation = ""
                                         note = ""
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
                                     } catch (e: Exception) {
                                         error = e.message ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.request_failed)
                                     } finally {
@@ -561,7 +581,9 @@ fun PhrasebookScreen(navController: androidx.navigation.NavHostController) {
                                     saving = true
                                     error = null
                                     try {
-                                        app.phrasebookRepo.delete(item.id)
+                                        app.phrasebookRepo.delete(item.id, actor)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
                                     } catch (e: Exception) {
                                         error = e.message ?: ru.neriva.app.NERIVAApp.instance.getString(R.string.request_failed)
                                     } finally {
@@ -1297,8 +1319,12 @@ fun SettingsScreen(navController: androidx.navigation.NavHostController, onTheme
             Button(
                 onClick = {
                     scope.launch {
-                        vm.logout()
-                        navController.navigate(ru.neriva.app.ui.nav.Screen.Auth.route) { popUpTo(0) }
+                        if (vm.logout()) {
+                            navController.navigate(ru.neriva.app.ui.nav.Screen.Auth.route) { popUpTo(0) }
+                        } else {
+                            android.widget.Toast.makeText(context, R.string.delete_account_sign_in, android.widget.Toast.LENGTH_SHORT).show()
+                            vm.refresh()
+                        }
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

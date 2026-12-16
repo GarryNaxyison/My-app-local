@@ -52,8 +52,22 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "", re
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    val phrases = remember(app) { app.phrasebookRepo.observeAll() }
-    val savedPhrases by phrases.collectAsState(initial = emptyList())
+    val actor by app.phrasebookAccounts.active.collectAsState()
+    val savedPhrases by key(actor) {
+        remember(app, actor) { app.phrasebookRepo.observeAll(actor) }.collectAsState(initial = emptyList())
+    }
+    LaunchedEffect(actor) {
+        val active = actor
+        if (active != null) {
+            try {
+                app.phrasebookRepo.refreshIfEmpty(active)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A missing bookmark list must not interrupt the lesson.
+            }
+        }
+    }
     val saved = remember(savedPhrases) { savedPhrases.map { it.phrase.lowercase() }.toSet() }
     var savingPhrase by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
@@ -97,6 +111,7 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "", re
     }
 
     fun saveWord(word: WordData) {
+        val active = actor ?: return
         if (savingPhrase) return
         savingPhrase = true
         scope.launch {
@@ -113,6 +128,7 @@ fun TutorScreen(navController: NavHostController, learningFocus: String = "", re
                         else -> context.getString(R.string.tutor_note_word_translation, target, translation)
                     },
                     source = "lesson",
+                    actor = active,
                     language = LanguageManager.getLearningLanguage(context),
                 )
                 R.string.tutor_note_saved

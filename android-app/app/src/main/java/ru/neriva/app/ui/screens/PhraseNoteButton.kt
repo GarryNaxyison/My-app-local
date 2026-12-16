@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.R
+import ru.neriva.app.data.repo.PhrasebookActor
 
 internal fun noteSuggestions(vararg phrases: String?): List<String> =
     phrases.mapNotNull { it?.trim()?.takeIf { text -> text.isNotEmpty() && text.codePointCount(0, text.length) <= 500 } }
@@ -21,6 +22,13 @@ internal fun noteSuggestions(vararg phrases: String?): List<String> =
 @Composable
 internal fun PhraseNoteButton(phrases: List<String>, source: String, enabled: Boolean = true) {
     if (phrases.isEmpty()) return
+    val actor by NERIVAApp.instance.phrasebookAccounts.active.collectAsState()
+    val active = actor ?: return
+    key(active) { PhraseNoteDialog(phrases, source, enabled, active) }
+}
+
+@Composable
+private fun PhraseNoteDialog(phrases: List<String>, source: String, enabled: Boolean, actor: PhrasebookActor) {
     var open by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Int?>(null) }
@@ -48,7 +56,7 @@ internal fun PhraseNoteButton(phrases: List<String>, source: String, enabled: Bo
                             failure = null
                             scope.launch {
                                 try {
-                                    app.phrasebookRepo.saveSuggestion(phrase, source)
+                                    app.phrasebookRepo.saveSuggestion(phrase, source, actor)
                                     open = false
                                     Toast.makeText(app, R.string.tutor_note_saved, Toast.LENGTH_SHORT).show()
                                 } catch (cancelled: CancellationException) {

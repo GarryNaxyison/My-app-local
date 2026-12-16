@@ -106,6 +106,19 @@ class OfflineStudyTest {
         assertTrue(events.all { it.attemptId == id })
     }
 
+    @Test fun lateDeletionOnlyRemovesTheRequestedProfilesDeck() {
+        val s = store()
+        s.activate("first")
+        s.update("first") { it.copy(cards = listOf(card)) }
+        s.activate("second")
+        val second = s.update("second") { it.withTrip().grade(true) }
+        s.deleteProfile("first")
+        assertEquals("second", s.owner)
+        assertEquals(second, s.read("second"))
+        s.activate("first")
+        assertTrue(s.read("first").cards.isEmpty())
+    }
+
     private val data = mutableMapOf<String, String>()
     private fun store() = StudyStore(data::get) { key, value ->
         if (value == null) data.remove(key) else data[key] = value
