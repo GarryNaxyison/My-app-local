@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cleanAppText } from "../lib/i18n";
 import { canCheckLessonText, type LessonTextRetryAction, type LessonTextRetryResult } from "../lib/lessonTextRetry";
 import { Button } from "./ui/button";
+import type { TransferEnrollment, TransferEnrollmentResult } from "../lib/lessonTextTransfer";
 
 export type OrdinaryLessonCorrection = { original: string; example: string; explanation: string };
 
@@ -59,6 +60,62 @@ const labels = {
     tooLong: "Checking accepts up to 200 characters. You can still compare your draft with the example.",
   },
 } as const;
+
+const enrollmentCopy = {
+  ru: {
+    explanation: "Новая ситуация станет доступна через 24 часа, если исходная ошибка ещё в списке. Нет отдельного напоминания.",
+    plan: "Запланировать повторение", scheduling: "Планируем…",
+    scheduled: "Повторение запланировано. Доступно с", unavailable: "Это повторение уже недоступно.",
+    offline: "Не удалось запланировать повторение. Попробуйте ещё раз.",
+  },
+  en: {
+    explanation: "The new situation becomes available after 24 hours if the original mistake is still on your list. There is no separate reminder.",
+    plan: "Schedule this practice", scheduling: "Scheduling…",
+    scheduled: "Practice scheduled. Available from", unavailable: "This practice is no longer available.",
+    offline: "Could not schedule the practice. Try again.",
+  },
+} as const;
+
+function TextTransferEnrollment({ offer, enroll, locale }: {
+  offer: TransferEnrollment;
+  enroll: LessonTextRetryAction["enroll"];
+  locale: "ru" | "en";
+}) {
+  const copy = enrollmentCopy[locale];
+  const request = useRef<AbortController | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  const [result, setResult] = useState<TransferEnrollmentResult | "scheduling" | null>(null);
+  useLayoutEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, [offer, enroll]);
+  const plan = async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setResult("scheduling");
+    const reply = await enroll(offer, controller.signal);
+    if (request.current !== controller || controller.signal.aborted) return;
+    request.current = null;
+    setResult(reply.outcome === "discarded" ? null : reply);
+  };
+  const outcome = result && typeof result !== "string" ? result.outcome : undefined;
+  useLayoutEffect(() => {
+    if (outcome === "scheduled" || outcome === "unavailable") status.current?.focus();
+  }, [outcome]);
+  return <div className="lesson-text-feedback__comparison">
+    <p>{copy.explanation}</p>
+    {outcome !== "scheduled" && outcome !== "unavailable" &&
+      <Button type="button" variant="outline" disabled={result === "scheduling"} onClick={() => void plan()}>{copy.plan}</Button>}
+    <p ref={status} tabIndex={-1} role="status">
+      {result === "scheduling" ? copy.scheduling :
+        result?.outcome === "scheduled" ? <>{copy.scheduled} <time dateTime={new Date(result.dueAt).toISOString()}>
+          {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(result.dueAt)}
+        </time>.</> :
+        outcome === "unavailable" ? copy.unavailable : outcome === "transport_error" ? copy.offline : null}
+    </p>
+  </div>;
+}
 
 export function LessonTextFeedback({ answer, correction, feedback, locale, language, serverRetry }: {
   answer: string;
@@ -148,7 +205,9 @@ export function LessonTextFeedback({ answer, correction, feedback, locale, langu
               <p><strong>{result.outcome === "accepted" ? copy.accepted : copy.notChecked}: </strong>{result.feedback}</p>
             ) : null}
         </div>}
-        {compare && <div className="lesson-text-feedback__comparison">
+        {open && serverRetry && result && typeof result !== "string" && result.outcome === "accepted" && result.enrollment &&
+        <TextTransferEnrollment offer={result.enrollment} enroll={serverRetry.enroll} locale={locale} />}
+      {compare && <div className="lesson-text-feedback__comparison">
           <h3 ref={comparison} tabIndex={-1}>{copy.comparison}</h3>
           <p><strong>{copy.yourAttempt}:</strong> <span lang={language} dir="auto">{draft.trim()}</span></p>
           <p><strong>{copy.example}:</strong> <span lang={language} dir="auto">{correction.example}</span></p>

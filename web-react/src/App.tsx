@@ -101,6 +101,7 @@ import { WordCardPrint } from "./components/WordCardPrint";
 import { TodayReview } from "./components/TodayReview";
 import { LessonTextFeedback, pickOrdinaryLessonCorrection } from "./components/LessonTextFeedback";
 import { canCheckLessonText, readLessonTextRetry, requestLessonTextRetry, type LessonTextRetryAction } from "./lib/lessonTextRetry";
+import { enrollLessonTextTransfer } from "./lib/lessonTextTransfer";
 import { recordLearningEvent, recordScenarioChoice } from "./lib/learningEvents";
 import { TextPractice } from "./components/TextPractice";
 import { LearningGames } from "./components/LearningGames";
@@ -1975,6 +1976,7 @@ export function App() {
   const authMarker = useRef(initialAuthMarker);
   const authReloading = useRef(false);
   const activeLessonScope = useRef<object | null>(null);
+  const reviewLessonEpoch = useRef(0);
   const activeLessonTextRetry = useRef<ActiveLessonTextRetry | null>(null);
   const [lessonTextRetry, setLessonTextRetry] = useState<ActiveLessonTextRetry | null>(null);
   const clearLessonTextRetry = useCallback(() => {
@@ -1993,6 +1995,11 @@ export function App() {
     location.reload();
     return false;
   }, [clearLessonTextRetry]);
+  const lessonReviewGuard = useCallback(() => {
+    const marker = activeLessonScope.current;
+    const epoch = reviewLessonEpoch.current;
+    return () => Boolean(marker) && activeLessonScope.current === marker && reviewLessonEpoch.current === epoch && checkBrowserAuth();
+  }, [checkBrowserAuth]);
   const setSession = useCallback((change: SessionChange) => {
     if (checkBrowserAuth()) commitSession((current) => applySession(current, generation, change));
   }, [checkBrowserAuth, generation]);
@@ -2575,6 +2582,7 @@ export function App() {
     const scopeAtStart = activeLessonScope.current;
     const stillCurrent = () => Boolean(scopeAtStart) && checkBrowserAuth() && activeLessonScope.current === scopeAtStart;
     if (!stillCurrent()) return;
+    reviewLessonEpoch.current++;
     clearLessonTextRetry();
     const payload = await runAction("lesson", () => api<ApiRecord>("/api/lesson/start", { method: "POST", body: {} }), copy("lesson_ready", "Lesson is ready."), stillCurrent);
     if (!payload || !stillCurrent()) return;
@@ -2904,6 +2912,13 @@ export function App() {
               return { outcome: "unavailable" };
             }
             return result;
+          },
+          enroll: async (proof, signal) => {
+            const current = () => !signal.aborted && activeLessonTextRetry.current === offer && stillCurrent();
+            if (!current()) return { outcome: "discarded" };
+            if (Date.now() >= challenge.expiresAt) return { outcome: "unavailable" };
+            const result = await enrollLessonTextTransfer(proof, signal);
+            return current() ? result : { outcome: "discarded" };
           },
         };
         activeLessonTextRetry.current = offer;
@@ -3732,6 +3747,7 @@ export function App() {
     activeView,
     lessonFeedbackScope,
     lessonTextRetry,
+    lessonReviewGuard,
     user,
     copy,
     busy,
@@ -5565,6 +5581,7 @@ type ViewRendererProps = {
   activeView: ViewId;
   lessonFeedbackScope?: string;
   lessonTextRetry?: ActiveLessonTextRetry | null;
+  lessonReviewGuard?: () => () => boolean;
   user: UserProfile;
   copy: (key: string, fallback: string) => string;
   busy: string | null;
@@ -6743,8 +6760,17 @@ function aiTutorWordPhraseCandidates(word: NonNullable<AiTutorStep["word"]>, sav
   return candidates;
 }
 
-function HomeView(props: Pick<ViewRendererProps, "user" | "copy" | "startLesson" | "startWord" | "startShadowing" | "setView" | "loadVocabulary" | "loadMistakes" | "loadPremiumPlans" | "busy" | "habitLog" | "dailyBonus" | "claimDailyBonus" | "openOnboarding" | "activeLessonTaskId" | "aiTutorStep" | "messages"> & Partial<Pick<ViewRendererProps, "session" | "restartTutorLesson" | "startMistakePractice" | "openTravelRoleplay">>) {
+function HomeView(props: Pick<ViewRendererProps, "lessonFeedbackScope" | "lessonReviewGuard" | "user" | "copy" | "startLesson" | "startWord" | "startShadowing" | "setView" | "loadVocabulary" | "loadMistakes" | "loadPremiumPlans" | "busy" | "habitLog" | "dailyBonus" | "claimDailyBonus" | "openOnboarding" | "activeLessonTaskId" | "aiTutorStep" | "messages"> & Partial<Pick<ViewRendererProps, "session" | "restartTutorLesson" | "startMistakePractice" | "openTravelRoleplay">>) {
   const recordedToday = useRef(false);
+  const lastDueReview = useRef("");
+  const reviewOwner = props.session?.account?.login || props.user.telegram_account?.id;
+  const learningLanguage = props.user.learning_language;
+  const reportDueReview = useCallback((reviewId: string) => {
+    const key = JSON.stringify([reviewOwner, learningLanguage, reviewId]);
+    if (lastDueReview.current === key) return;
+    lastDueReview.current = key;
+    recordLearningEvent("review_due");
+  }, [reviewOwner, learningLanguage]);
   useEffect(() => {
     if (props.session?.authenticated && !recordedToday.current) {
       recordedToday.current = true;
@@ -6883,7 +6909,10 @@ function HomeView(props: Pick<ViewRendererProps, "user" | "copy" | "startLesson"
       {props.session?.authenticated && props.restartTutorLesson && props.startMistakePractice && (
         <TodayReview
           requestedId={new URLSearchParams(location.search).get("review") || undefined}
-          key={JSON.stringify([props.session.account?.login, user.telegram_account?.id, user.learning_language])}
+          key={props.lessonFeedbackScope ?? JSON.stringify([props.session.account?.login, user.telegram_account?.id, user.learning_language])}
+          transferGuard={props.lessonFeedbackScope && user.learning_language === "en" &&
+            ["ru", "en"].includes(normalizeAppLocale(user.interface_language)) ? props.lessonReviewGuard : undefined}
+          onDue={reportDueReview}
           interfaceLanguage={user.interface_language}
           canStart={Boolean(user.premium)}
           hasActiveLesson={canResume}

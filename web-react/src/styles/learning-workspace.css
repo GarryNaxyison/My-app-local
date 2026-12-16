@@ -289,8 +289,15 @@ body:has(.v2-shell--learning),
   margin: 0 0 4px;
 }
 
-.today-review > button {
+.today-review > button,
+.today-review__transfer button {
   min-height: 44px;
+}
+
+.today-review__transfer {
+  flex: 0 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .v2-shell--learning .learning-start h2 {

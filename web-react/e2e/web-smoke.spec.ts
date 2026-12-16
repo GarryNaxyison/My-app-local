@@ -209,7 +209,7 @@ let testPhrasebookItemsOverride: unknown[] | null = null;
 async function mockApi(page: Page) {
   await page.route("**/api/learning-events", (route) => route.fulfill({ json: { stored: true } }));
   await page.route("**/api/mistakes/transfer", (route) => route.fulfill({ json: { completed: 0, completed_last_7_days: 0 } }));
-  await page.route("**/api/learning-reviews", (route) => route.fulfill({ json: { items: [] } }));
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({ json: { items: [] } }));
   await page.addInitScript(
     ({ phrases, payments }) => {
       if ("serviceWorker" in navigator) {
@@ -1475,7 +1475,7 @@ test("refreshing the offline deck saves cards under the signed-in account", asyn
 
 test("Telegram review link selects the exact item and never substitutes another", async ({ page }) => {
   const target = { ...todayReviewItem, id: "mistake:linked", source: "mistake", title: "Linked exercise" };
-  await page.route("**/api/learning-reviews", (route) => route.fulfill({ json: { items: [todayReviewItem, target] } }));
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({ json: { items: [todayReviewItem, target] } }));
   await page.goto("/app/?view=home&review=mistake%3Alinked");
   await expect(page.locator(".today-review")).toContainText(target.title);
   await page.goto("/app/?view=home&review=mistake%3Aunknown");
@@ -1498,7 +1498,7 @@ test("Progress loads saved exercises from the profile after reload", async ({ pa
 test("Today opens the scheduled tutor lesson", async ({ page }) => {
   usePremiumSession();
   let requestedLesson = "";
-  await page.route("**/api/learning-reviews", (route) => route.fulfill({ json: { items: [todayReviewItem] } }));
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({ json: { items: [todayReviewItem] } }));
   await page.route("**/api/ai-tutor/restart", (route) => {
     requestedLesson = route.request().postDataJSON().lesson_id;
     return route.fulfill({ json: {
@@ -1516,7 +1516,7 @@ test("Today opens the scheduled tutor lesson", async ({ page }) => {
 });
 
 test("Progress shows the next action from the review queue", async ({ page }) => {
-  await page.route("**/api/learning-reviews", (route) => route.fulfill({
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({
     json: { items: [{ ...todayReviewItem, id: "mistake:next", source: "mistake", title: "I go yesterday" }] },
   }));
   await page.route("**/api/mistakes/practice/start", (route) => {
@@ -1533,7 +1533,7 @@ test("Progress shows the next action from the review queue", async ({ page }) =>
 test("Today shows the date for an upcoming tutor review without a start action", async ({ page }) => {
   usePremiumSession();
   const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-  await page.route("**/api/learning-reviews", (route) => route.fulfill({
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({
     json: { items: [{ ...todayReviewItem, status: "upcoming", due_at: dueAt }] },
   }));
   await page.goto("/app/?view=home");
@@ -1565,7 +1565,7 @@ for (const variant of ["legacy", "control", "offer"] as const) test(`Today opens
     transferSaves += 1;
     return route.fulfill(transferSaves === 1 ? { status: 503 } : { json: { completed: 1 } });
   });
-  await page.route("**/api/learning-reviews", (route) => route.fulfill({ json: { items: [review] } }));
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({ json: { items: [review] } }));
   await page.route("**/api/mistakes/practice/start", (route) => {
     reviewID = route.request().postDataJSON().review_id;
     return route.fulfill({ json: { mistake: { index: 0, review_id: review.id, word: review.title, correction: "I went yesterday" } } });
@@ -1691,7 +1691,7 @@ for (const mode of ["text", "voice"] as const) {
 
 test("home Continue resumes the existing ordinary lesson for a Premium learner", async ({ page }) => {
   usePremiumSession();
-  await page.route("**/api/learning-reviews", (route) => route.fulfill({ json: { items: [todayReviewItem] } }));
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({ json: { items: [todayReviewItem] } }));
   let lessonStarts = 0;
   let tutorStarts = 0;
   page.on("request", (request) => {
@@ -1904,7 +1904,7 @@ test("ordinary lesson private text check remains explicit, scoped and recoverabl
   });
   const checks: unknown[] = [];
   let finishLate: (() => Promise<void>) | undefined;
-  await page.route("**/api/lesson/text-retry", async (route) => {
+  await page.route(/\/api\/lesson\/text-retry(?:\?|$)/, async (route) => {
     checks.push(route.request().postDataJSON());
     if (checks.length === 1) return route.abort("internetdisconnected");
     if (checks.length === 2) return route.fulfill({ json: {
@@ -2002,6 +2002,257 @@ test("ordinary lesson private text check remains explicit, scoped and recoverabl
   expect(answerCalls).toBe(4);
   expect(checks).toHaveLength(6);
 });
+test("ordinary lesson transfer is explicit, deferred and keeps the existing Today review", async ({ page }, testInfo) => {
+  const origin = new URL(testInfo.project.use.baseURL!).origin;
+  await page.context().route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === origin && !url.pathname.startsWith("/api/") ? route.fallback() : route.abort();
+  });
+  const cap = "lesson-text-transfer-v1";
+  const attempt = "a".repeat(32);
+  const reviewId = "mistake:" + "b".repeat(64);
+  const proof = () => attempt + "." + Math.floor((Date.now() + 60_000) / 1000) + "." + "c".repeat(64);
+  const pending: { value?: string } = {};
+  let responses: "off" | "enabled" = "off";
+  let queue: "old" | "due" | "complete" = "old";
+  let legacy = 0;
+  const enrollmentBodies: unknown[] = [];
+  const checkBodies: unknown[] = [];
+  const stages: string[] = [];
+  await page.route("**/api/learning-events", (route) => {
+    stages.push(route.request().postDataJSON().stage);
+    return route.fulfill({ json: { stored: true } });
+  });
+  const newResponse = (outcome: string, feedback: string) => ({ outcome, feedback });
+  await page.route("**/api/lesson/start", (route) => route.fulfill({ json: {
+    lesson: "Write about going home yesterday.", lesson_attempt_id: attempt,
+  } }));
+  await page.route("**/api/lesson/answer", (route) => route.fulfill({ json: {
+    feedback: "Use the past.", from_voice: false, transcript: "I goed home yesterday.",
+    mistakes: [{ word: "goed", correction: "went", explanation: "Past form." }],
+    text_retry: { challenge_id: "a".repeat(64), source_lesson_attempt_id: attempt, level: "A2",
+      instruction: "Перепишите фразу в прошедшем времени.", expires_at: new Date(Date.now() + 60_000).toISOString() },
+  } }));
+  await page.route(/\/api\/lesson\/text-retry(?:\?|$)/, (route) => {
+    if (responses === "off") return route.fulfill({ json: newResponse("accepted", "Проверили исходную правку.") });
+    expect(new URL(route.request().url()).searchParams.get("cap")).toBe(cap);
+    pending.value = proof();
+    return route.fulfill({ json: { ...newResponse("accepted", "Проверили исходную правку."),
+      transfer_enrollment: { origin_review_id: reviewId, enrollment_proof: pending.value,
+        expires_at: new Date(Date.now() + 60_000).toISOString() } } });
+  });
+  await page.route(/\/api\/lesson\/text-transfer\/enroll\?/, (route) => {
+    expect(new URL(route.request().url()).searchParams.get("cap")).toBe(cap);
+    enrollmentBodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { status: "scheduled", due_at: new Date(Date.now() + 86_400_000).toISOString() } });
+  });
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => {
+    const row = { id: reviewId, source: "mistake", title: "goed", due_at: "2026-01-01T07:00:00Z", status: "due" };
+    if (queue === "complete") return route.fulfill({ json: { items: [] } });
+    if (queue === "due") {
+      expect(new URL(route.request().url()).searchParams.get("cap")).toBe(cap);
+      return route.fulfill({ json: { items: [{ ...row, text_transfer: {
+        challenge_id: "f".repeat(64) + "." + Math.floor((Date.now() + 60_000) / 1000) + "." + "d".repeat(64),
+        expires_at: new Date(Date.now() + 60_000).toISOString(), level: "A2",
+        instruction: "Напишите другу по-английски: в понедельник вы сходили в музей.",
+      } }] } });
+    }
+    return route.fulfill({ json: { items: [row] } });
+  });
+  await page.route(/\/api\/lesson\/text-transfer\/check\?/, (route) => {
+    expect(new URL(route.request().url()).searchParams.get("cap")).toBe(cap);
+    checkBodies.push(route.request().postDataJSON());
+    if (checkBodies.length === 1) return route.abort("internetdisconnected");
+    if (checkBodies.length === 2) return route.fulfill({ json: newResponse("not_checked", "Сравните с образцом.") });
+    if (checkBodies.length === 3) return route.fulfill({ status: 409, json: { error: { code: "text_transfer_unavailable" } } });
+    queue = "complete";
+    return route.fulfill({ json: newResponse("accepted", "Вы использовали went и сохранили смысл.") });
+  });
+  await page.route("**/api/mistakes/practice/start", (route) => {
+    legacy++;
+    return route.fulfill({ json: { empty: false, mistake: { index: 0, review_id: reviewId, word: "goed", correction: "went" } } });
+  });
+  await page.goto("/app/?view=lesson");
+  await page.locator(".lesson-empty-v2 button").click();
+  await page.locator(".composer-panel-v2 textarea").fill("I goed home yesterday.");
+  await page.locator(".composer-submit-v2").click();
+  const panel = page.locator(".lesson-text-feedback");
+  await panel.getByRole("button", { name: "Потренироваться в тексте" }).click();
+  const original = panel.getByRole("textbox", { name: "Тренировочный ответ" });
+  await original.fill("I went home yesterday.");
+  const check = panel.getByRole("button", { name: "Проверить ответ", exact: true });
+  await check.click();
+  await expect(panel).toContainText("Проверили исходную правку.");
+  const optIn = panel.getByRole("button", { name: "Запланировать повторение" });
+  await expect(optIn).toHaveCount(0);
+  responses = "enabled";
+  await check.click();
+  await expect(optIn).toBeVisible({ timeout: 4000 });
+  expect(enrollmentBodies).toEqual([]);
+  await optIn.click();
+  await expect(panel).toContainText(/через 24 часа/i);
+  await expect(panel).toContainText(/нет отдельного напоминания/i);
+  expect(enrollmentBodies).toEqual([{ origin_review_id: reviewId, enrollment_proof: pending.value }]);
+
+  const home = "/app/?view=home&review=" + encodeURIComponent(reviewId);
+  await page.goto(home);
+  const today = page.locator(".today-review");
+  const newAction = today.getByRole("button", { name: "Попробовать в новой ситуации" });
+  const oldAction = today.getByRole("button", { name: "Исправить ошибку" });
+  await expect(oldAction).toBeVisible();
+  await expect(newAction).toHaveCount(0);
+  queue = "due";
+  await page.goto(home);
+  await expect(today).toHaveCount(1);
+  await expect(oldAction).toBeVisible();
+  await newAction.click();
+  const input = today.getByRole("textbox", { name: "Ответ в новой ситуации" });
+  const run = today.getByRole("button", { name: "Проверить новый ответ" });
+  await expect(input).toBeFocused();
+  await input.fill("I went to the zoo on Monday.");
+  await input.press("Enter");
+  expect(checkBodies).toHaveLength(0);
+  await run.click();
+  await expect(today).toContainText("Черновик остался");
+  await expect(input).toHaveValue("I went to the zoo on Monday.\n");
+  await run.click();
+  await expect(today).toContainText("Вариант не проверен");
+  await expect(today).not.toContainText("Ответ неверен");
+  await run.click();
+  await expect(today).toContainText("Доступно обычное повторение ошибки");
+  await expect(oldAction).toBeVisible();
+  await expect(newAction).toHaveCount(0);
+
+  await page.goto(home);
+  await newAction.click();
+  await input.fill("I went to the museum on Monday.");
+  await run.click();
+  await expect(today).toContainText("Вы использовали went и сохранили смысл.");
+  await expect(today).toContainText("XP не начисляются");
+  await expect(oldAction).toHaveCount(0);
+  expect(checkBodies[3]).toEqual({ origin_review_id: reviewId, challenge_id: expect.stringMatching(/^[a-f0-9]{64}\.[0-9]+\.[a-f0-9]{64}$/),
+    text: "I went to the museum on Monday." });
+  expect(legacy).toBe(0);
+  expect(stages.filter((stage) => !["today_opened", "review_due", "lesson_started", "answer_submitted", "answer_checked"].includes(stage))).toEqual([]);
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(stored).not.toContain("I went to the museum on Monday.");
+  expect(stored).not.toContain(pending.value);
+});
+
+test("ordinary lesson transfer discards late enrollment and same-account relogin responses", async ({ page }, testInfo) => {
+  const origin = new URL(testInfo.project.use.baseURL!).origin;
+  await page.context().route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === origin && !url.pathname.startsWith("/api/") ? route.fallback() : route.abort();
+  });
+  let lesson = 0;
+  let checkLate: (() => Promise<void>) | undefined;
+  let enrollmentLate: (() => Promise<void>) | undefined;
+  let showTransfer = true;
+  let failNewLesson = false;
+  await page.route("**/api/session", (route) => route.fulfill({ json: { ...sessionPayload, user: { ...sessionPayload.user, lessons_today: 0 } } }));
+  const reviewId = "mistake:" + "b".repeat(64);
+  const attempt = () => "a".repeat(31) + lesson.toString(16);
+  const expiry = () => new Date(Date.now() + 60_000).toISOString();
+  const tokenExpiry = () => Math.floor((Date.now() + 60_000) / 1000);
+  await page.route("**/api/lesson/start", (route) => failNewLesson
+    ? route.fulfill({ status: 503, json: { error: "Synthetic unavailable lesson" } })
+    : route.fulfill({ json: { lesson: "Write about yesterday. Lesson " + ++lesson, lesson_attempt_id: attempt() } }));
+  await page.route("**/api/lesson/answer", (route) => route.fulfill({ json: {
+    feedback: "Use the past.", from_voice: false, transcript: "I goed home yesterday.",
+    mistakes: [{ word: "goed", correction: "went" }],
+    text_retry: { challenge_id: "a".repeat(64), source_lesson_attempt_id: attempt(), level: "A2",
+      instruction: "Прошедшее время.", expires_at: expiry() },
+  } }));
+  await page.route(/\/api\/lesson\/text-retry(?:\?|$)/, (route) => route.fulfill({ json: {
+    outcome: "accepted", feedback: "Проверили исходную правку.",
+    transfer_enrollment: { origin_review_id: reviewId, expires_at: expiry(),
+      enrollment_proof: attempt() + "." + tokenExpiry() + "." + "c".repeat(64) },
+  } }));
+  await page.route(/\/api\/lesson\/text-transfer\/enroll\?/, (route) => {
+    enrollmentLate = () => route.fulfill({ json: { status: "scheduled", due_at: new Date(Date.now() + 86_400_000).toISOString() } }).catch(() => {});
+  });
+  await page.route(/\/api\/learning-reviews(?:\?|$)/, (route) => route.fulfill({ json: { items: [{
+    id: reviewId, source: "mistake", title: "goed", due_at: "2026-01-01T07:00:00Z", status: "due",
+    text_transfer: showTransfer ? { challenge_id: "b".repeat(64) + "." + tokenExpiry() + "." + "c".repeat(64),
+      expires_at: expiry(), level: "A2", instruction: "Скажите, куда вы сходили в понедельник." } : undefined,
+  }] } }));
+  await page.route(/\/api\/lesson\/text-transfer\/check\?/, (route) => {
+    checkLate = () => route.fulfill({ json: { outcome: "accepted", feedback: "Этот поздний результат не должен появиться." } }).catch(() => {});
+  });
+  await page.goto("/app/?view=lesson");
+  await page.locator(".lesson-empty-v2 button").click();
+  const finish = async () => {
+    await page.locator(".composer-panel-v2 textarea").fill("I goed home yesterday.");
+    await page.locator(".composer-submit-v2").click();
+  };
+  await finish();
+  const panel = page.locator(".lesson-text-feedback");
+  await panel.getByRole("button", { name: "Потренироваться в тексте" }).click();
+  await panel.getByRole("textbox", { name: "Тренировочный ответ" }).fill("I went home yesterday.");
+  await panel.getByRole("button", { name: "Проверить ответ", exact: true }).click();
+  await panel.getByRole("button", { name: "Запланировать повторение" }).click();
+  await expect.poll(() => Boolean(enrollmentLate)).toBe(true);
+  await page.locator(".lesson-result-summary .lesson-panel-next-v2").click();
+  await expect(page.locator(".chat-interface")).toContainText("Lesson 2");
+  await enrollmentLate!();
+  await finish();
+  await expect(panel).toBeVisible();
+  await expect(page.getByText(/Повторение запланировано/)).toHaveCount(0);
+
+  await page.goto("/app/?view=home&review=" + encodeURIComponent(reviewId));
+  const today = page.locator(".today-review");
+  await today.getByRole("button", { name: "Попробовать в новой ситуации" }).click();
+  await today.getByRole("textbox", { name: "Ответ в новой ситуации" }).fill("I went to the museum on Monday.");
+  await today.getByRole("button", { name: "Проверить новый ответ" }).click();
+  await expect.poll(() => Boolean(checkLate)).toBe(true);
+  showTransfer = false;
+  await page.evaluate(() => {
+    const key = "neriva-auth-change-v1";
+    localStorage.setItem(key, "synthetic-same-account-relogin");
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  });
+  await expect(today.getByRole("button", { name: "Исправить ошибку" })).toBeVisible();
+  await expect(today.getByRole("textbox", { name: "Ответ в новой ситуации" })).toHaveCount(0);
+  await checkLate!();
+  await expect(page.getByText("Этот поздний результат не должен появиться.")).toHaveCount(0);
+  await expect(today.getByText("Повторение завершено")).toHaveCount(0);
+
+  showTransfer = true;
+  checkLate = undefined;
+  await page.route("**/api/settings", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ interface_language: "en" });
+    showTransfer = false;
+    return route.fulfill({ json: { ...sessionPayload, user: { ...sessionPayload.user, interface_language: "en" } } });
+  });
+  await page.goto("/app/?view=home&review=" + encodeURIComponent(reviewId));
+  await today.getByRole("button", { name: "Попробовать в новой ситуации" }).click();
+  await today.getByRole("textbox", { name: "Ответ в новой ситуации" }).fill("I went to the museum on Monday.");
+  await today.getByRole("button", { name: "Проверить новый ответ" }).click();
+  await expect.poll(() => Boolean(checkLate)).toBe(true);
+  const picker = page.locator(testInfo.project.use.isMobile ? ".mobile-language-select-v2" : ".v2-language-select");
+  await picker.getByRole("button").first().click();
+  await picker.getByRole("option", { name: "EN", exact: true }).click();
+  await expect(today.getByRole("button", { name: "Fix the mistake" })).toBeVisible();
+  await expect(today.getByRole("textbox")).toHaveCount(0);
+  await checkLate!();
+  await expect(page.getByText("Этот поздний результат не должен появиться.")).toHaveCount(0);
+  await expect(today.getByText("Review complete")).toHaveCount(0);
+
+  // A failed lesson start leaves Today mounted but must not refresh the authorization
+  // of an offer fetched under the previous lesson epoch.
+  showTransfer = true;
+  failNewLesson = true;
+  await page.goto("/app/?view=home&review=" + encodeURIComponent(reviewId));
+  const alternate = today.getByRole("button", { name: "Попробовать в новой ситуации" });
+  await expect(alternate).toBeVisible();
+  const failure = page.waitForResponse((reply) => reply.url().endsWith("/api/lesson/start") && reply.status() === 503);
+  await page.locator(".today-path [data-view=lesson]").click();
+  await failure;
+  await expect(today.getByRole("button", { name: "Исправить ошибку" })).toBeEnabled();
+  await expect(alternate).toHaveCount(0);
+});
+
 test("next long lesson starts at the document beginning after completing the previous lesson", async ({ page }) => {
   let starts = 0;
   await page.unroute("**/api/lesson/start");

@@ -1,4 +1,5 @@
 import { api, ApiError, ordinaryLessonAttemptId } from "./api";
+import { lessonTextRetryWithTransferPath, readTransferEnrollment, type TransferEnrollment, type TransferEnrollmentResult } from "./lessonTextTransfer";
 
 export type LessonTextRetryChallenge = {
   id: string;
@@ -8,12 +9,14 @@ export type LessonTextRetryChallenge = {
 };
 
 export type LessonTextRetryResult =
-  | { outcome: "accepted" | "not_checked"; feedback: string }
+  | { outcome: "accepted"; feedback: string; enrollment?: TransferEnrollment }
+  | { outcome: "not_checked"; feedback: string }
   | { outcome: "unavailable" | "transport_error" | "discarded" };
 
 export type LessonTextRetryAction = {
   instruction: string;
   check: (text: string, signal: AbortSignal) => Promise<LessonTextRetryResult>;
+  enroll: (enrollment: TransferEnrollment, signal: AbortSignal) => Promise<TransferEnrollmentResult>;
 };
 
 export function readLessonTextRetry(value: unknown, attempt: string, now = Date.now()): LessonTextRetryChallenge | null {
@@ -36,7 +39,7 @@ export function canCheckLessonText(text: string) {
 export async function requestLessonTextRetry(challenge: LessonTextRetryChallenge, text: string, signal: AbortSignal): Promise<LessonTextRetryResult> {
   if (signal.aborted) return { outcome: "discarded" };
   try {
-    const result = await api<unknown>("/api/lesson/text-retry", {
+    const result = await api<unknown>(lessonTextRetryWithTransferPath, {
       method: "POST", cache: "no-store", signal,
       body: { challenge_id: challenge.id, source_lesson_attempt_id: challenge.attempt, text: text.trim() },
     });
@@ -44,7 +47,9 @@ export async function requestLessonTextRetry(challenge: LessonTextRetryChallenge
     const reply = result && typeof result === "object" ? result as Record<string, unknown> : {};
     if ((reply.outcome === "accepted" || reply.outcome === "not_checked") &&
         typeof reply.feedback === "string" && reply.feedback.trim() && reply.feedback.length <= 1000) {
-      return { outcome: reply.outcome, feedback: reply.feedback.trim() };
+      return reply.outcome === "accepted"
+        ? { outcome: "accepted", feedback: reply.feedback.trim(), enrollment: readTransferEnrollment(reply.transfer_enrollment) }
+        : { outcome: "not_checked", feedback: reply.feedback.trim() };
     }
     return { outcome: "transport_error" };
   } catch (error) {
