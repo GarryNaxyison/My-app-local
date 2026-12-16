@@ -1,0 +1,264 @@
+/* Only lower landing sections opt in. The original brand backdrop in brand.css,
+   and the hero/header/footer, still paint as before. */
+main.english-spark-landing > section[data-field-guide] {
+  --guide-line: #343959;
+  --guide-focus: #c2c5ff;
+  --guide-ink: var(--neriva-text);
+  --guide-muted: var(--neriva-soft);
+  --guide-panel: var(--neriva-surface);
+  --guide-panel-raised: var(--neriva-surface-strong);
+  width: min(1280px, calc(100% - clamp(32px, 9vw, 160px)));
+  border-top: 1px solid var(--guide-line);
+  padding-block: clamp(54px, 7vw, 100px);
+  scroll-margin-top: 100px;
+  min-width: 0;
+}
+
+main.english-spark-landing > section[data-field-guide] :is(a, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--guide-focus);
+  outline-offset: 4px;
+}
+
+main.english-spark-landing > section[data-field-guide] .section-copy {
+  margin-bottom: clamp(22px, 3vw, 39px);
+  max-width: 900px;
+}
+
+main.english-spark-landing > section[data-field-guide] :is(.section-copy, .lesson-scenario__copy, .final-cta-section__copy) h2 {
+  font-size: clamp(29px, 4.15vw, 60px);
+  line-height: 1.04;
+  font-weight: 720;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+
+main.english-spark-landing > section[data-field-guide] :is(.section-copy, .lesson-scenario__copy, .final-cta-section__copy) > p {
+  color: var(--guide-muted);
+  line-height: 1.6;
+  font-size: clamp(15px, 1.45vw, 18px);
+  max-width: 58ch;
+}
+
+main.english-spark-landing > section[data-field-guide] .eyebrow {
+  display: inline-block;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--neriva-primary);
+  text-transform: none;
+  letter-spacing: .01em;
+  line-height: 1.45;
+  font-size: 13px;
+}
+
+main.english-spark-landing > section[data-field-guide].lesson-scenario {
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 80px);
+}
+
+.neriva-correction-sheet {
+  border-top: 1px solid var(--guide-line);
+  border-bottom: 1px solid var(--guide-line);
+  margin-block: 20px 14px;
+  padding-block: 12px;
+}
+
+.neriva-correction-sheet dl,
+.neriva-correction-sheet dd {
+  margin: 0;
+}
+
+.neriva-correction-sheet dl > div {
+  display: grid;
+  grid-template-columns: minmax(76px, .6fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.neriva-correction-sheet dt {
+  color: var(--guide-muted);
+  font-size: 13px;
+}
+.neriva-correction-sheet dd {
+  font: 400 clamp(18px, 2.25vw, 30px)/1.24 Georgia, serif;
+  color: var(--guide-ink);
+}
+.neriva-correction-sheet mark {
+  color: #fff0c1;
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-color: var(--brand-orange);
+  text-decoration-thickness: 2px;
+  text-underline-offset: .18em;
+}
+
+.neriva-demo-index {
+  display: flex;
+  gap: 2px 18px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.neriva-demo-index a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--neriva-primary);
+  font-size: 13px;
+  font-weight: 640;
+  text-decoration: underline;
+  text-underline-offset: .26em;
+}
+
+main.english-spark-landing > section[data-field-guide] :is(.scenario-shot, .feature-carousel__viewport, .feature-panel, .showcase-panel) {
+  min-width: 0;
+}
+main.english-spark-landing > section[data-field-guide] .scenario-shot__caption {
+  border-radius: 0;
+}
+
+main.english-spark-landing > section[data-field-guide] .feature-carousel {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+main.english-spark-landing > section[data-field-guide] .feature-carousel__tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  border-block: 1px solid var(--guide-line);
+}
+main.english-spark-landing > section[data-field-guide] .feature-carousel__tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  box-shadow: none;
+  border-radius: 0;
+  min-height: 76px;
+  min-width: 0;
+  padding: 8px clamp(8px, 1.5vw, 21px);
+}
+main.english-spark-landing > section[data-field-guide] .feature-carousel__tab + .feature-carousel__tab {
+  border-left: 1px solid var(--guide-line);
+}
+main.english-spark-landing > section[data-field-guide] .feature-carousel__tab:is(.is-active, :hover) {
+  background: var(--guide-panel);
+  border-bottom-color: var(--neriva-primary);
+}
+main.english-spark-landing > section[data-field-guide] .feature-carousel__tab svg {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-end: 7px;
+}
+main.english-spark-landing > section[data-field-guide] .feature-carousel__tab span {
+  display: inline;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+main.english-spark-landing > section[data-field-guide] .feature-carousel__tab small {
+  display: block;
+  padding-top: 3px;
+  overflow-wrap: anywhere;
+}
+main.english-spark-landing > section[data-field-guide] .feature-panel {
+  grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr);
+  padding: clamp(14px, 3vw, 38px);
+  gap: clamp(14px, 3.3vw, 48px);
+  border-radius: 11px;
+  background: var(--guide-panel);
+}
+
+main.english-spark-landing > section[data-field-guide].stitch-metrics {
+  padding-block: 10px 36px;
+  border-top: 0;
+}
+main.english-spark-landing > section[data-field-guide] :is(.stitch-metric-card, .outcome-card, .methodology-step, .plan-card, .community-panel, .landing-faq__item, .final-cta-visual) {
+  background: var(--guide-panel);
+  border-color: var(--guide-line);
+  border-radius: 11px;
+}
+
+main.english-spark-landing > section[data-field-guide] .showcase-launchers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 18px;
+}
+main.english-spark-landing > section[data-field-guide]:is(.use-case-section, .mobile-section) .showcase-launchers {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+main.english-spark-landing > section[data-field-guide] .showcase-launchers button {
+  min-width: 0;
+  min-height: 62px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-content: stretch;
+  align-content: start;
+  border: 0;
+  border-top: 1px solid var(--guide-line);
+  padding-inline: 4px 12px;
+  border-radius: 0;
+  background: transparent;
+}
+main.english-spark-landing > section[data-field-guide] .showcase-launchers button:hover {
+  background: var(--guide-panel);
+}
+.neriva-showcase-launch-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.neriva-showcase-launch-copy strong {
+  font-size: 16px;
+  color: var(--guide-ink);
+  overflow-wrap: anywhere;
+}
+.neriva-showcase-launch-copy small {
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 450;
+  color: var(--guide-muted);
+}
+main.english-spark-landing > section[data-field-guide] :is(.showcase-dialog, .showcase-stage) {
+  background: var(--guide-panel);
+  border-color: var(--guide-line);
+  border-radius: 11px;
+}
+main.english-spark-landing > section[data-field-guide] :is(.showcase-tabs button, .showcase-dialog__header button) {
+  border-radius: 5px;
+}
+main.english-spark-landing > section[data-field-guide] .showcase-tabs button[aria-selected="true"] {
+  border-color: var(--guide-focus);
+  background: var(--guide-panel-raised);
+}
+main.english-spark-landing > section[data-field-guide] .showcase-print {
+  background: var(--guide-panel-raised);
+  color: var(--guide-ink);
+  border-color: var(--guide-line);
+}
+
+@media (max-width: 860px) {
+  main.english-spark-landing > section[data-field-guide]:is(.lesson-scenario, .methodology-timeline, .final-cta-section),
+  main.english-spark-landing > section[data-field-guide] .feature-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main.english-spark-landing > section[data-field-guide] .feature-carousel__tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  main.english-spark-landing > section[data-field-guide] .feature-carousel__tab:nth-child(odd) {
+    border-left: 0;
+  }
+}
+@media (max-width: 480px) {
+  main.english-spark-landing > section[data-field-guide] {
+    scroll-margin-top: 78px;
+  }
+  main.english-spark-landing > section[data-field-guide]:is(.use-case-section, .mobile-section, .ecosystem-showcase) .showcase-launchers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main.english-spark-landing > section[data-field-guide] .feature-carousel__tab {
+    min-height: 64px;
+    padding: 6px 8px;
+  }
+  main.english-spark-landing > section[data-field-guide] .feature-carousel__tab svg {
+    display: none;
+  }
+}

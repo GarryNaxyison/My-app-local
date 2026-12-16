@@ -20,6 +20,7 @@ import { getLandingContent, type LandingLocale } from "./landingContent";
 
 import { HeroLesson, ProductWindow } from "./ProductWindows";
 import "./landingShowcase.css";
+import "./nerivaFieldGuide.css";
 
 const WEB_APP_HREF = "/app/";
 const TELEGRAM_HREF = "https://t.me/NERIVAapp_bot";
@@ -103,11 +104,14 @@ function ShowcaseDialog({ title, items, language }: { title: string; items: read
   return <>
     <div className="showcase-launchers">
       {items.map((item, index) => (
-        <button key={item.title} type="button" aria-haspopup="dialog" onClick={(event) => {
+        <button key={item.title} type="button" aria-label={item.title} aria-haspopup="dialog" onClick={(event) => {
           opener.current = event.currentTarget;
           setActive(index);
           dialog.current?.showModal();
-        }}>{item.title}<ExternalLink size={15} aria-hidden="true" /></button>
+        }}>
+          <span className="neriva-showcase-launch-copy"><strong>{item.title}</strong><small>{item.body}</small></span>
+          <ExternalLink size={15} aria-hidden="true" />
+        </button>
       ))}
     </div>
     <dialog ref={dialog} className="showcase-dialog" aria-labelledby={titleId} onClose={() => {
@@ -131,11 +135,12 @@ function RevealSection({ children, transition, ...props }: RevealSectionProps) {
   const reduceMotion = useReducedMotion();
 
   if (reduceMotion) {
-    return <section {...(props as ComponentPropsWithoutRef<"section">)}>{children}</section>;
+    return <section data-field-guide="" {...(props as ComponentPropsWithoutRef<"section">)}>{children}</section>;
   }
 
   return (
     <motion.section
+      data-field-guide=""
       initial={{ opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={revealViewport}
@@ -249,6 +254,17 @@ export function EnglishSparkLanding({ language = "en" }: EnglishSparkLandingProp
           <span className="eyebrow">{copy.scenario.eyebrow}</span>
           <h2>{copy.scenario.title}</h2>
           <p>{copy.scenario.body}</p>
+          <div className="neriva-correction-sheet">
+            <dl>
+              <div><dt>{russian ? "Ваш ответ" : "Your answer"}</dt><dd lang="en">I have reservation.</dd></div>
+              <div><dt>{russian ? "После правки" : "After feedback"}</dt><dd lang="en">I have <mark>a</mark> reservation.</dd></div>
+            </dl>
+          </div>
+          <nav className="neriva-demo-index" aria-label={russian ? "Примеры на странице" : "Examples on this page"}>
+            <a href="#features">{russian ? "Инструменты" : "Tools"}</a>
+            <a href="#scenarios">{russian ? "Сценарии" : "Scenarios"}</a>
+            <a href="#examples">{russian ? "Примеры" : "Examples"}</a>
+          </nav>
           <div className="lesson-scenario__tags" aria-label="Lesson flow">
             {copy.scenario.tags.map((tag) => <span className="lesson-scenario__tag" key={tag}>{tag}</span>)}
           </div>
@@ -313,7 +329,7 @@ export function EnglishSparkLanding({ language = "en" }: EnglishSparkLandingProp
         <div className="pricing-grid">
           {copy.pricing.plans.map((plan, index) => (
             <RevealArticle className={index === 1 ? "plan-card is-featured" : "plan-card"} key={plan.name} transition={{ delay: index * 0.08 }}>
-              {index === 1 ? <span className="plan-recommendation">Recommended</span> : null}
+              {index === 1 ? <span className="plan-recommendation">{russian ? "Для регулярной практики" : "Recommended"}</span> : null}
               <span className="plan-label">{plan.label}</span>
               <h3>{plan.name}</h3>
               <div className="price-line">
@@ -366,7 +382,7 @@ export function EnglishSparkLanding({ language = "en" }: EnglishSparkLandingProp
         </div>
       </RevealSection>
 
-      <RevealSection className="spark-section use-case-section" aria-label={copy.useCases.title}>
+      <RevealSection id="scenarios" className="spark-section use-case-section" aria-label={copy.useCases.title}>
         <div className="section-copy">
           <span className="eyebrow">{copy.useCases.eyebrow}</span>
           <h2>{copy.useCases.title}</h2>
@@ -396,7 +412,7 @@ export function EnglishSparkLanding({ language = "en" }: EnglishSparkLandingProp
         </div>
       </RevealSection>
 
-      <RevealSection className="spark-section proof-section" aria-label={copy.proof.title}>
+      <RevealSection id="examples" className="spark-section proof-section" aria-label={copy.proof.title}>
         <div className="section-copy">
           <h2>{copy.proof.title}</h2>
         </div>
@@ -407,7 +423,7 @@ export function EnglishSparkLanding({ language = "en" }: EnglishSparkLandingProp
 
 
 
-      <RevealSection className="spark-section ecosystem-showcase" aria-label={copy.ecosystem.title}>
+      <RevealSection id="devices" className="spark-section ecosystem-showcase" aria-label={copy.ecosystem.title}>
         <div className="section-copy">
           <span className="eyebrow">{copy.ecosystem.eyebrow}</span>
           <h2>{copy.ecosystem.title}</h2>
@@ -418,7 +434,7 @@ export function EnglishSparkLanding({ language = "en" }: EnglishSparkLandingProp
           : item)} language={language} />
       </RevealSection>
 
-      <RevealSection className="spark-section mobile-section">
+      <RevealSection id="mobile-examples" className="spark-section mobile-section">
         <div className="section-copy">
           <span className="eyebrow">{copy.mobile.eyebrow}</span>
           <h2>{copy.mobile.title}</h2>
