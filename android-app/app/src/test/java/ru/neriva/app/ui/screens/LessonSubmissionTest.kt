@@ -93,6 +93,7 @@ class LessonSubmissionTest {
             vm.replaceClip(file)
             vm.checkAnswer { throw java.io.IOException() }
             assertTrue(file.exists())
+            assertTrue(vm.canReplayClip)
             assertNotNull(vm.error)
             vm.checkAnswer { LessonResponse(feedback = " ") }
             assertTrue(file.exists())
@@ -103,6 +104,7 @@ class LessonSubmissionTest {
             }
             assertEquals("Hello", vm.result?.transcript)
             assertFalse(file.exists())
+            assertFalse(vm.canReplayClip)
             assertFalse(vm.busy)
             assertNull(vm.error)
             assertEquals("voice", StudyState().beginLesson("id", "Task")

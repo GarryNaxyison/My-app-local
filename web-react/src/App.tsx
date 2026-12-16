@@ -63,7 +63,7 @@ declare global {
     ym?: (...args: unknown[]) => void;
   }
 }
-import { ApiError, api, apiForm, logout } from "./lib/api";
+import { ApiError, api, apiForm, logout, ordinaryLessonAttemptId, ordinaryLessonHeaders } from "./lib/api";
 import {
   applyNotes, applySession, BROWSER_AUTH_CHANGE_KEY, browserAuthMarker, closeSession, isBrowserAuthCurrent,
   notesOwner, publishBrowserAuthChange, type SessionChange, type SessionScope,
@@ -2004,6 +2004,7 @@ export function App() {
   ]);
   const messageObjectUrlsRef = useRef<Set<string>>(new Set());
   const [activeLessonTaskId, setActiveLessonTaskId] = useState("");
+  const activeLessonScope = useRef<object | null>(null);
   const lessonAttempt = useRef<{ prompt: string; owner: string; id: string; startedAt: number } | null>(null);
   const [draft, setDraft] = useState("");
   const [savedLessonDraft, setSavedLessonDraft] = useState("");
@@ -2148,7 +2149,7 @@ export function App() {
         setSession(data);
         const activeLessonPrompt = cleanAppText(data.user?.active_lesson_prompt).trim();
         if (activeLessonPrompt) {
-          const taskId = "session-active-lesson";
+          const taskId = ordinaryLessonAttemptId(data.user?.active_lesson_attempt_id) || "session-active-lesson";
           const instruction = cleanAppText(data.user?.active_lesson_instruction).trim()
             || appCopy(data.user?.interface_language || "ru", "new_lesson_title", "New lesson");
           setActiveLessonTaskId(taskId);
@@ -2241,6 +2242,11 @@ export function App() {
     activeNotes.current = owner ? generation : null;
     return () => { activeNotes.current = null; };
   }, [owner, generation]);
+  useLayoutEffect(() => {
+    const marker = owner && !closing ? {} : null;
+    activeLessonScope.current = marker;
+    return () => { if (activeLessonScope.current === marker) activeLessonScope.current = null; };
+  }, [owner, generation, closing, user.learning_language]);
   const lessonPrompt = messages.find((message) => message.meta === "lesson" && message.details?.task_id === activeLessonTaskId && message.tone === "default")?.body;
   const lessonDraftKey = `neriva-lesson-draft:${accountKey}`;
   const lessonAttemptKey = `neriva-lesson-attempt:${accountKey}`;
@@ -2251,7 +2257,9 @@ export function App() {
     }
     try {
       const saved = JSON.parse(localStorage.getItem(lessonDraftKey) || "null");
-      setSavedLessonDraft(saved?.prompt === lessonPrompt && typeof saved.answer === "string" ? saved.answer : "");
+      const serverId = ordinaryLessonAttemptId(activeLessonTaskId);
+      const sameTask = serverId ? saved?.serverAttemptId === serverId : !saved?.serverAttemptId;
+      setSavedLessonDraft(sameTask && saved?.prompt === lessonPrompt && typeof saved.answer === "string" ? saved.answer : "");
     } catch {
       setSavedLessonDraft("");
     }
@@ -2261,7 +2269,7 @@ export function App() {
     setSavedLessonDraft(answer);
     if (accountKey === "guest" || !lessonPrompt) return;
     try {
-      if (answer) localStorage.setItem(lessonDraftKey, JSON.stringify({ prompt: lessonPrompt, answer }));
+      if (answer) localStorage.setItem(lessonDraftKey, JSON.stringify({ prompt: lessonPrompt, answer, serverAttemptId: ordinaryLessonAttemptId(activeLessonTaskId) || undefined }));
       else localStorage.removeItem(lessonDraftKey);
     } catch {
       // Keep the in-memory draft if storage is unavailable.
@@ -2510,13 +2518,14 @@ export function App() {
     setSession((current) => updateSessionUser(current, nextUser));
   };
 
-  const runAction = async (label: string, action: () => Promise<unknown>, success?: string) => {
-    if (pendingActionsRef.current.has(label)) return null;
+  const runAction = async (label: string, action: () => Promise<unknown>, success?: string, stillCurrent?: () => boolean) => {
+    if (pendingActionsRef.current.has(label) || (stillCurrent && !stillCurrent())) return null;
     pendingActionsRef.current.add(label);
     setBusy(label);
     setStatus(null);
     try {
       const payload = await action();
+      if (stillCurrent && !stillCurrent()) return null;
       // Telegram verification applies its full session below, not a partial user first.
       if (label !== "telegram-code-verify") absorbPayload(payload, {
         preserveLanguage: label === "daily-bonus",
@@ -2526,6 +2535,7 @@ export function App() {
       if (success) setStatus({ kind: "ok", text: success });
       return payload;
     } catch (error) {
+      if (stillCurrent && !stillCurrent()) return null;
       const text = localizedAPIError(error, copy);
       if (label === "tutor") setTutorLoadError(text);
       setStatus({ kind: "error", text });
@@ -2538,12 +2548,16 @@ export function App() {
   };
 
   const startLesson = async () => {
-    const payload = await runAction("lesson", () => api<ApiRecord>("/api/lesson/start", { method: "POST", body: {} }), copy("lesson_ready", "Lesson is ready."));
-    if (!payload) return;
-    updateLessonDraft("");
+    const scopeAtStart = activeLessonScope.current;
+    const stillCurrent = () => Boolean(scopeAtStart) && checkBrowserAuth() && activeLessonScope.current === scopeAtStart;
+    const payload = await runAction("lesson", () => api<ApiRecord>("/api/lesson/start", { method: "POST", body: {} }), copy("lesson_ready", "Lesson is ready."), stillCurrent);
+    if (!payload || !stillCurrent()) return;
     const record = getRecord(payload);
+    const serverId = ordinaryLessonAttemptId(record.lesson_attempt_id);
+    const resumed = Boolean(serverId && serverId === activeLessonTaskId);
+    if (!resumed) updateLessonDraft("");
     const body = recordField(record, ["lesson", "prompt", "question", "task", "message"]) || copy("lesson_generated", "Lesson generated.");
-    if (accountKey !== "guest" && typeof globalThis.crypto?.randomUUID === "function") {
+    if (!resumed && accountKey !== "guest" && typeof globalThis.crypto?.randomUUID === "function") {
       const attempt = { prompt: body, owner: accountKey, id: crypto.randomUUID(), startedAt: Date.now() };
       lessonAttempt.current = attempt;
       try {
@@ -2553,15 +2567,17 @@ export function App() {
       }
       recordLearningEvent("lesson_started", "", 0, attempt.id);
     }
-    const taskId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const taskId = serverId || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setActiveLessonTaskId(taskId);
     setMessages((current) => [
       panelMessage(body, "default", asText(record.instruction, copy("new_lesson_title", "New lesson")), { ...record, task_id: taskId }, "lesson"),
       ...current.filter((message) => message.meta !== "lesson"),
     ]);
-    setDraft("");
-    setVoiceFile(null);
-    setImageFile(null);
+    if (!resumed) {
+      setDraft("");
+      setVoiceFile(null);
+      setImageFile(null);
+    }
     setView("lesson");
   };
 
@@ -2794,6 +2810,12 @@ export function App() {
       return;
     }
     const endpoint = mode === "lesson" ? "/api/lesson/answer" : "/api/practice";
+    const lessonScope = activeLessonScope.current;
+    const stillCurrent = mode === "lesson"
+      ? () => Boolean(lessonScope) && checkBrowserAuth() && activeLessonScope.current === lessonScope
+      : undefined;
+    if (stillCurrent && !stillCurrent()) return;
+    const headers = mode === "lesson" ? ordinaryLessonHeaders(activeLessonTaskId) : undefined;
     const sentAt = performance.now();
     const format = voiceFile ? "voice" : "text";
     let attempt = lessonAttempt.current;
@@ -2809,14 +2831,14 @@ export function App() {
     if (mode === "lesson") recordLearningEvent("answer_submitted", format, attempt ? Date.now() - attempt.startedAt : 0, attempt?.id);
     const hasFile = Boolean(voiceFile || (mode === "practice" && imageFile));
     const payload = await runAction(mode, async () => {
-      if (!hasFile) return api<ApiRecord>(endpoint, { method: "POST", body: { text } });
+      if (!hasFile) return api<ApiRecord>(endpoint, { method: "POST", body: { text }, headers });
       const form = new FormData();
       if (text) form.append("text", text);
       if (voiceFile) form.append("voice", voiceFile, voiceFile.name || `${mode}.webm`);
       if (mode === "practice" && imageFile) form.append("image", imageFile, imageFile.name || "practice.jpg");
-      return apiForm<ApiRecord>(endpoint, form);
-    });
-    if (!payload) return;
+      return apiForm<ApiRecord>(endpoint, form, headers);
+    }, undefined, stillCurrent);
+    if (!payload || (stillCurrent && !stillCurrent())) return;
     if (mode === "lesson") recordLearningEvent("answer_checked", format, performance.now() - sentAt, attempt?.id);
     const record = getRecord(payload);
     const responseText = formatLearningRecord(record, copy, copy("done", "Done."));

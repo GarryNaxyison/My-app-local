@@ -65,9 +65,19 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   return payload as T;
 }
 
-export async function apiForm<T>(path: string, formData: FormData): Promise<T> {
+export function ordinaryLessonAttemptId(value: unknown): string {
+  return typeof value === "string" && /^[a-f0-9]{32}$/.test(value) ? value : "";
+}
+
+export function ordinaryLessonHeaders(value: unknown): HeadersInit | undefined {
+  const id = ordinaryLessonAttemptId(value);
+  return id ? { "X-Neriva-Lesson-Attempt": id } : undefined;
+}
+
+export async function apiForm<T>(path: string, formData: FormData, headers?: HeadersInit): Promise<T> {
   const response = await fetch(API_BASE + path, {
     method: "POST",
+    headers,
     body: formData,
     credentials: "include",
   });

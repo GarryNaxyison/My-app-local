@@ -77,6 +77,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     var spoken by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val lessonId = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
     var lessonOwner by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var serverAttemptId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var instruction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var feedback by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -95,11 +96,16 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
         try {
             val owner = app.study.owner
             val result = repo.startLesson()
+            val confirmedOwner = app.study.owner
+            if (owner != null && owner != confirmedOwner) return@LaunchedEffect
+            serverAttemptId = result.lessonAttemptId?.takeIf { id ->
+                id.length == 32 && id.all { it in '0'..'9' || it in 'a'..'f' }
+            }
             task = requireNotNull(result.lesson?.takeIf { it.isNotBlank() })
             instruction = result.instruction
-            if (owner != null) {
-                lessonOwner = owner
-                runCatching { app.study.update(owner) { it.beginLesson(lessonId, task) } }
+            if (confirmedOwner != null) {
+                lessonOwner = confirmedOwner
+                runCatching { app.study.update(confirmedOwner) { it.beginLesson(lessonId, task) } }
                     .onSuccess { app.syncStudyEvents() }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -168,11 +174,16 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                 Button(
                     onClick = {
                         val text = answer.trim()
+                        val lessonAttempt = serverAttemptId
+                        if (lessonOwner != null && lessonOwner != app.study.owner) return@Button
                         submission.submit { file ->
-                            if (file != null) repo.answerLesson(file) else repo.answerLesson(text)
+                            if (file != null) repo.answerLesson(file, lessonAttempt) else repo.answerLesson(text, lessonAttempt)
                         }
                     },
-                    enabled = !busy && !mic.recording && (if (voiceMode) allowed && submission.clip != null else answer.isNotBlank()),
+                    enabled = !busy && !mic.recording && (if (voiceMode)
+                        submission.clip != null && (allowed || (serverAttemptId != null && submission.canReplayClip))
+                        else answer.isNotBlank()),
+
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
                     Text(stringResource(when {

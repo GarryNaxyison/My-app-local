@@ -18,13 +18,16 @@ import ru.neriva.app.data.repo.SessionRepository
 
 class ReviewRequestsTest {
     private val requests = mutableListOf<String>()
+    private val lessonAttempts = mutableListOf<String?>()
     private val jsonType = "application/json".toMediaType()
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
         val buffer = Buffer()
         request.body?.writeTo(buffer)
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
+        if (request.url.encodedPath == "/api/lesson/answer") lessonAttempts.add(request.header("X-Neriva-Lesson-Attempt"))
         val response = when (request.url.encodedPath) {
+            "/api/lesson/start" -> """{"lesson":"Task","lesson_attempt_id":"1234567890abcdef1234567890abcdef"}"""
             "/api/phrasebook/suggestion" -> """{"items":[{"id":"kept","phrase":"Ready?","note":"Mine"}]}"""
             "/api/practice/text-questions" -> """{"scenario":"Meet a friend","questions":["When?","Where?"],"words":[]}"""
             "/api/lesson/answer" -> """{"feedback":"Good","transcript":"Hello","from_voice":true,"correction_audio_text":"Read this"}"""
@@ -169,6 +172,22 @@ class ReviewRequestsTest {
             assertEquals(2, requests.size)
             check(requests.last().startsWith("POST /api/pronunciation/check "))
             check(requests.last().contains("Read this") && !requests.last().contains("Read that"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun ordinaryLessonRetriesUseTheServerAttemptForTextAndVoice() = runBlocking {
+        val repo = ru.neriva.app.data.repo.PracticeRepository(api)
+        val attempt = requireNotNull(repo.startLesson().lessonAttemptId)
+        val file = java.io.File.createTempFile("voice-fixture", ".wav")
+        try {
+            file.writeText("RIFFfixture")
+            repo.answerLesson("Example", attempt)
+            repo.answerLesson(file, attempt)
+            repo.answerLesson(file, attempt)
+            repo.answerLesson("Legacy client")
+            assertEquals(listOf(attempt, attempt, attempt, null), lessonAttempts)
         } finally {
             file.delete()
         }

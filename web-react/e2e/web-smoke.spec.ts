@@ -1643,6 +1643,52 @@ test("ordinary lesson restores its own draft and clears it after success", async
   await expect.poll(() => page.evaluate(() => localStorage.getItem("neriva-lesson-draft:demor22"))).toBeNull();
 });
 
+for (const mode of ["text", "voice"] as const) {
+  test(`ordinary lesson retries the original ${mode} submission after a lost response`, async ({ page }) => {
+    const attempt = "acaf4da1e15a478f97ef3f7c7ee84d68";
+    const prompt = "Give a short example.";
+    const input = "This is my answer.";
+    testSessionPayloadOverride = {
+      ...sessionPayload,
+      user: { ...sessionPayload.user, active_lesson_prompt: prompt, active_lesson_attempt_id: attempt },
+    };
+    const requests: Array<{ attempt?: string; body: string | null }> = [];
+    await page.route("**/api/lesson/answer", async (route) => {
+      const request = route.request();
+      requests.push({ attempt: request.headers()["x-neriva-lesson-attempt"], body: request.postData() });
+      if (requests.length === 1) return route.abort("failed");
+      return route.fulfill({ json: { feedback: "Feedback restored from the original check.",
+        transcript: input, from_voice: mode === "voice", replayed: true } });
+    });
+    await page.goto("/app/?view=lesson");
+    const workspace = page.locator(".chat-workspace--lesson");
+    const submit = workspace.locator(".composer-submit-v2");
+    await expect(submit).toBeVisible();
+    if (mode === "text") {
+      const answer = workspace.locator("textarea");
+      await answer.fill(input);
+      await page.reload();
+      await expect(answer).toHaveValue(input);
+    } else {
+      await workspace.locator('.voice-upload-control-v2 input[type="file"]').setInputFiles({
+        name: "synthetic.webm", mimeType: "audio/webm", buffer: Buffer.from("synthetic retained recording"),
+      });
+      await expect(workspace.getByText("synthetic.webm").first()).toBeVisible();
+    }
+    await submit.click();
+    await expect.poll(() => requests.length).toBe(1);
+    await expect(submit).toBeEnabled();
+    if (mode === "text") await expect(workspace.locator("textarea")).toHaveValue(input);
+    else await expect(workspace.getByText("synthetic.webm").first()).toBeVisible();
+    await submit.click();
+    await expect(workspace.locator(".chat-interface")).toContainText("Feedback restored from the original check.");
+    expect(requests.map((entry) => entry.attempt)).toEqual([attempt, attempt]);
+    for (const entry of requests) {
+      expect(entry.body).toContain(mode === "text" ? input : "synthetic retained recording");
+    }
+  });
+}
+
 test("home Continue resumes the existing ordinary lesson for a Premium learner", async ({ page }) => {
   usePremiumSession();
   await page.route("**/api/learning-reviews", (route) => route.fulfill({ json: { items: [todayReviewItem] } }));

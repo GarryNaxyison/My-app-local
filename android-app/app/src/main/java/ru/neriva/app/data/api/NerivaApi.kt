@@ -82,10 +82,10 @@ interface NerivaApi {
 
     @Multipart
     @POST("api/lesson/answer")
-    suspend fun lessonVoice(@Part voice: MultipartBody.Part): LessonResponse
+    suspend fun lessonVoice(@Part voice: MultipartBody.Part, @Header("X-Neriva-Lesson-Attempt") attemptId: String? = null): LessonResponse
 
     @POST("api/lesson/answer")
-    suspend fun lessonAnswer(@Body body: LessonAnswerRequest): LessonResponse
+    suspend fun lessonAnswer(@Body body: LessonAnswerRequest, @Header("X-Neriva-Lesson-Attempt") attemptId: String? = null): LessonResponse
 
     @POST("api/android/lesson-events")
     suspend fun lessonEvent(@Body event: ru.neriva.app.data.repo.StudyEvent): ru.neriva.app.data.repo.StudyEventReceipt
@@ -389,6 +389,7 @@ data class LessonAnswerRequest(val text: String)
 
 @kotlinx.serialization.Serializable
 data class LessonResponse(
+    @kotlinx.serialization.SerialName("lesson_attempt_id") val lessonAttemptId: String? = null,
     @kotlinx.serialization.SerialName("correction_audio_text") val correctionAudioText: String? = null,
     @kotlinx.serialization.SerialName("from_voice") val fromVoice: Boolean = false,
     val transcript: String? = null,

@@ -70,6 +70,7 @@ export type UserProfile = {
   daily_bonus_claims?: string[];
   daily_bonus_last_claimed_at?: string;
   active_lesson_prompt?: string;
+  active_lesson_attempt_id?: string;
   active_lesson_instruction?: string;
   habit_log?: Record<string, {
     login?: boolean;

@@ -155,12 +155,14 @@ class PracticeRepository(private val api: NerivaApi) {
     }
 
     suspend fun startLesson() = api.lessonStart()
-    suspend fun answerLesson(recording: java.io.File) = api.lessonVoice(
+    suspend fun answerLesson(recording: java.io.File, attemptId: String? = null) = api.lessonVoice(
         okhttp3.MultipartBody.Part.createFormData(
             "voice", "lesson.wav", recording.asRequestBody("audio/wav".toMediaTypeOrNull()),
         ),
+        attemptId,
     )
-    suspend fun answerLesson(answer: String) = api.lessonAnswer(LessonAnswerRequest(answer))
+    suspend fun answerLesson(answer: String, attemptId: String? = null) =
+        api.lessonAnswer(LessonAnswerRequest(answer), attemptId)
 }
 
 class MistakesRepository(private val api: NerivaApi) {
