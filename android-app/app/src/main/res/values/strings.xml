@@ -1006,4 +1006,9 @@
     <string name="lesson_text_draft_label">Practice draft</string>
     <string name="lesson_text_show_full">Show full feedback</string>
     <string name="lesson_text_hide_full">Hide full feedback</string>
+    <string name="lesson_text_retry_send_hint">Your text is sent only when you tap Check this version. No XP.</string>
+    <string name="lesson_text_retry_check">Check this version</string>
+    <string name="lesson_text_retry_connection">Unable to check this version. Your draft is still here.</string>
+    <string name="lesson_text_retry_accepted">This version works</string>
+    <string name="lesson_text_retry_not_checked">This version was not checked</string>
 </resources>

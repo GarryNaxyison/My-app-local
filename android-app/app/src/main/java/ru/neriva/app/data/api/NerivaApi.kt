@@ -400,6 +400,8 @@ data class LessonResponse(
     @kotlinx.serialization.SerialName("model_url") val modelUrl: String? = null,
     val xp: Int? = null,
     val mistakes: List<LessonCorrectionEntry>? = null,
+    @kotlinx.serialization.SerialName("text_retry") val textRetry: kotlinx.serialization.json.JsonElement? = null,
+    @kotlinx.serialization.SerialName("user") val textRetryProfile: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @kotlinx.serialization.Serializable

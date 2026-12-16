@@ -6,11 +6,16 @@ import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.os.Build
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 object LanguageManager {
     private const val PREFS_NAME = "neriva_language"
     private const val KEY_INTERFACE_LANG = "interface_language"
     private const val KEY_LEARNING_LANG = "learning_language"
+    private val languageChanges = MutableStateFlow(0L)
+    internal val languageGeneration = languageChanges.asStateFlow()
 
     private val supportedLearningLanguages = listOf(
         "ru", "en", "es", "de", "fr", "it", "zh", "ja", "ko",
@@ -66,11 +71,15 @@ object LanguageManager {
         prefs(context).getString(KEY_LEARNING_LANG, "en") ?: "en"
 
     fun setInterfaceLanguage(context: Context, lang: String) {
+        val changed = getInterfaceLanguage(context) != lang
         prefs(context).edit().putString(KEY_INTERFACE_LANG, lang).apply()
+        if (changed) languageChanges.update { it + 1 }
     }
 
     fun setLearningLanguage(context: Context, lang: String) {
+        val changed = getLearningLanguage(context) != lang
         prefs(context).edit().putString(KEY_LEARNING_LANG, lang).apply()
+        if (changed) languageChanges.update { it + 1 }
     }
 
     fun getLanguageName(code: String): String = languageNames[code] ?: code.uppercase()

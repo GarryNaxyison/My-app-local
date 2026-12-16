@@ -14,6 +14,7 @@ import ru.neriva.app.data.api.NerivaApi
 import ru.neriva.app.data.api.sendStudyEvent
 import ru.neriva.app.data.api.NerivaApiClient
 import ru.neriva.app.data.api.PersistentCookieJar
+import ru.neriva.app.data.api.LessonTextRetryApi
 import ru.neriva.app.data.db.NerivaDatabase
 import ru.neriva.app.data.repo.AuthRepository
 import ru.neriva.app.data.repo.NerivaPhrasebookRemoteDataSource
@@ -60,6 +61,8 @@ class NERIVAApp : Application() {
     lateinit var apiClient: NerivaApi
     lateinit var authRepo: AuthRepository
     lateinit var sessionRepo: SessionRepository
+    internal lateinit var lessonTextRetryApi: LessonTextRetryApi
+        private set
     internal lateinit var phrasebookRepo: PhrasebookRepository
     internal val phrasebookAccounts = PhrasebookAccounts()
 
@@ -128,6 +131,7 @@ class NERIVAApp : Application() {
             },
         )
         val scopedAccount = NerivaApiClient.createPhrasebook(API_BASE_URL, sharedHttpClient)
+        lessonTextRetryApi = NerivaApiClient.createLessonTextRetry(API_BASE_URL, sharedHttpClient)
         authRepo = AuthRepository(apiClient, encryptedPrefs, scopedAccount)
         sessionRepo = SessionRepository(apiClient)
         phrasebookRepo = PhrasebookRepository(

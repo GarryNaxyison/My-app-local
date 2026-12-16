@@ -114,12 +114,18 @@ object NerivaApiClient {
     }
 
     internal fun createPhrasebook(baseUrl: String, shared: OkHttpClient): PhrasebookApi =
+        createScoped(baseUrl, shared, PhrasebookApi::class.java)
+
+    internal fun createLessonTextRetry(baseUrl: String, shared: OkHttpClient): LessonTextRetryApi =
+        createScoped(baseUrl, shared, LessonTextRetryApi::class.java)
+
+    private fun <T : Any> createScoped(baseUrl: String, shared: OkHttpClient, service: Class<T>): T =
         Retrofit.Builder()
             .baseUrl(normalizeBaseUrl(baseUrl))
             .client(shared.newBuilder().cookieJar(CookieJar.NO_COOKIES)
                 .followRedirects(false).followSslRedirects(false).build())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-            .build().create(PhrasebookApi::class.java)
+            .build().create(service)
 
     /** Build a Retrofit API backed by [cookieJar]. */
     fun create(baseUrl: String, cookieJar: PersistentCookieJar): NerivaApi {

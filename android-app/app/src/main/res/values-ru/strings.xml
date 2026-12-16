@@ -1003,4 +1003,9 @@
     <string name="lesson_text_draft_label">Черновик ответа</string>
     <string name="lesson_text_show_full">Показать весь разбор</string>
     <string name="lesson_text_hide_full">Скрыть полный разбор</string>
+    <string name="lesson_text_retry_send_hint">Текст отправится только после нажатия кнопки проверки. XP не начисляется.</string>
+    <string name="lesson_text_retry_check">Проверить этот вариант</string>
+    <string name="lesson_text_retry_connection">Не удалось проверить вариант. Черновик остался на экране.</string>
+    <string name="lesson_text_retry_accepted">Этот вариант подходит</string>
+    <string name="lesson_text_retry_not_checked">Этот вариант не проверен</string>
 </resources>

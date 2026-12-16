@@ -23,7 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ru.neriva.app.R
@@ -38,12 +40,21 @@ internal val LessonTextPracticeSaver = listSaver<LessonTextPractice, String>(
     restore = { LessonTextPractice.restore(it) },
 )
 
+internal data class LessonTextRetryUi(
+    val instruction: String,
+    val busy: Boolean,
+    val failed: Boolean,
+    val result: LessonTextRetryFeedback?,
+    val onCheck: (String) -> Unit,
+)
+
 @Composable
 internal fun LessonTextCorrectionCard(
     answer: String,
     feedback: String,
     correction: LessonTextCorrection,
     practice: LessonTextPractice,
+    retry: LessonTextRetryUi? = null,
     onPractice: (LessonTextPractice) -> Unit,
 ) {
     var whyOpen by rememberSaveable { mutableStateOf(false) }
@@ -91,16 +102,44 @@ internal fun LessonTextCorrectionCard(
             }
             if (practice.isOpen) {
                 Text(
-                    stringResource(R.string.lesson_text_private_draft),
+                    stringResource(if (retry == null) R.string.lesson_text_private_draft else R.string.lesson_text_retry_send_hint),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                retry?.let { Text(it.instruction, style = MaterialTheme.typography.bodyMedium) }
                 OutlinedTextField(
                     value = practice.draft.orEmpty(),
+                    enabled = retry?.busy != true,
                     onValueChange = { onPractice(practice.edit(it)) },
                     label = { Text(stringResource(R.string.lesson_text_draft_label)) },
                     modifier = Modifier.fillMaxWidth().focusRequester(editorFocus),
                     minLines = 2,
                 )
+                if (retry != null) {
+                    OutlinedButton(
+                        onClick = { retry.onCheck(practice.draft.orEmpty()) },
+                        enabled = !retry.busy && practice.draft.orEmpty().canCheckLessonTextRetry(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(if (retry.busy) R.string.lesson_checking else R.string.lesson_text_retry_check))
+                    }
+                    if (retry.failed) {
+                        Text(
+                            stringResource(R.string.lesson_text_retry_connection),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    retry.result?.let { checked ->
+                        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                            Text(
+                                stringResource(if (checked.outcome == LessonTextRetryOutcome.Accepted)
+                                    R.string.lesson_text_retry_accepted else R.string.lesson_text_retry_not_checked),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(checked.feedback, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
                 LaunchedEffect(moveFocusToEditor) {
                     if (moveFocusToEditor) {
                         editorFocus.requestFocus()

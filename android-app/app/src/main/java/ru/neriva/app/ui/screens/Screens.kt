@@ -28,6 +28,7 @@ import ru.neriva.app.data.repo.PhrasebookActor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import ru.neriva.app.LanguageManager
 import ru.neriva.app.NERIVAApp
 import ru.neriva.app.R
 import ru.neriva.app.data.api.*
@@ -75,6 +76,12 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val repo = remember { ru.neriva.app.data.repo.PracticeRepository(app.apiClient) }
     val submission: LessonSubmission = androidx.lifecycle.viewmodel.compose.viewModel()
     val currentOwner by app.study.owners.collectAsState()
+    val retryActor by app.phrasebookAccounts.active.collectAsState()
+    val retryLanguageGeneration by LanguageManager.languageGeneration.collectAsState()
+    val retrySession = remember { LessonTextRetrySession() }
+    val retryScope = rememberCoroutineScope()
+    val retryContext = LocalContext.current
+    DisposableEffect(retrySession) { onDispose { retrySession.dispose() } }
     var voiceMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var notePhrase by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var correction by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -95,6 +102,35 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+
+    fun currentRetryScope(
+        actor: PhrasebookActor? = app.phrasebookAccounts.active.value,
+        languageGeneration: Long = LanguageManager.languageGeneration.value,
+    ): LessonTextRetryScope? {
+        val owner = lessonOwner ?: return null
+        val serverAttempt = serverAttemptId ?: return null
+        if (actor == null || actor !== app.phrasebookAccounts.active.value ||
+            languageGeneration != LanguageManager.languageGeneration.value ||
+            owner != app.study.owner || owner != actor.owner || app.phrasebookCookie() != actor.cookie
+        ) return null
+        return LessonTextRetryScope(
+            actor, lessonId, serverAttempt,
+            LanguageManager.getLearningLanguage(retryContext),
+            LanguageManager.getInterfaceLanguage(retryContext),
+            languageGeneration,
+        )
+    }
+
+    val renderedRetryScope = currentRetryScope(retryActor, retryLanguageGeneration)
+    LaunchedEffect(renderedRetryScope, retrySession.offer) {
+        retrySession.reconcile(currentRetryScope())
+        while (true) {
+            val until = retrySession.active(currentRetryScope())?.expiresAt ?: break
+            val remaining = java.time.Duration.between(java.time.Instant.now(), until).toMillis()
+            kotlinx.coroutines.delay((remaining + 1L).coerceAtLeast(1L))
+            retrySession.reconcile(currentRetryScope())
+        }
+    }
 
     LaunchedEffect(attempt) {
         if (task != null) {
@@ -147,7 +183,10 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
     val showTextCorrection = sameLessonOwner && spoken == null && feedback != null && textCorrection != null
     val inTextPractice = showTextCorrection && textPractice.isOpen
     val onBack: () -> Unit = {
-        if (inTextPractice) textPractice = textPractice.close() else navController.popBackStack()
+        if (inTextPractice) {
+            retrySession.discardResult()
+            textPractice = textPractice.close()
+        } else navController.popBackStack()
     }
     BackHandler(enabled = inTextPractice, onBack = onBack)
     ScreenScaffold(stringResource(R.string.new_lesson), navController, onBack = onBack) { padding ->
@@ -197,8 +236,12 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                         val text = answer.trim()
                         val lessonAttempt = serverAttemptId
                         if (lessonOwner != null && lessonOwner != app.study.owner) return@Button
+                        val retryScopeAtSubmit = currentRetryScope()
                         submission.submit { file ->
-                            if (file != null) repo.answerLesson(file, lessonAttempt) else repo.answerLesson(text, lessonAttempt)
+                            if (file != null) repo.answerLesson(file, lessonAttempt)
+                            else repo.answerLesson(text, lessonAttempt).also { response ->
+                                retrySession.offer(response, retryScopeAtSubmit, currentRetryScope())
+                            }
                         }
                     },
                     enabled = !busy && !mic.recording && (if (voiceMode)
@@ -230,7 +273,21 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
             feedback?.let {
                 val primaryCorrection = textCorrection.takeIf { showTextCorrection }
                 if (primaryCorrection != null) {
-                    LessonTextCorrectionCard(answer, it, primaryCorrection, textPractice) { state ->
+                    val check = retrySession.active(renderedRetryScope)?.let { offer ->
+                        LessonTextRetryUi(
+                            instruction = offer.instruction,
+                            busy = retrySession.busy,
+                            failed = retrySession.failed,
+                            result = retrySession.result,
+                            onCheck = { draft ->
+                                retryScope.launch {
+                                    retrySession.check(draft, { currentRetryScope() }, app.lessonTextRetryApi::check)
+                                }
+                            },
+                        )
+                    }
+                    LessonTextCorrectionCard(answer, it, primaryCorrection, textPractice, check) { state ->
+                        if (!state.isOpen || state.draft != textPractice.draft) retrySession.discardResult()
                         textPractice = state
                     }
                 } else {

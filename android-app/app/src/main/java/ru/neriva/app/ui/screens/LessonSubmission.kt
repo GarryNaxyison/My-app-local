@@ -36,7 +36,8 @@ internal class LessonSubmission(player: ClipPlayback = LessonClipPlayer()) : Rec
             val response = send(file)
             require(!response.feedback.isNullOrBlank())
             fromVoice = file != null || response.fromVoice
-            result = response
+            // The optional online practice capability belongs to the ephemeral lesson UI only.
+            result = response.copy(textRetry = null, textRetryProfile = null)
             uncertainClip = null
             replaceClip(null)
         } catch (e: CancellationException) {
