@@ -99,6 +99,7 @@ import { Button } from "./components/ui/button";
 import { LearningNavigation } from "./components/LearningNavigation";
 import { WordCardPrint } from "./components/WordCardPrint";
 import { TodayReview } from "./components/TodayReview";
+import { LessonTextFeedback, pickOrdinaryLessonCorrection } from "./components/LessonTextFeedback";
 import { recordLearningEvent, recordScenarioChoice } from "./lib/learningEvents";
 import { TextPractice } from "./components/TextPractice";
 import { LearningGames } from "./components/LearningGames";
@@ -2237,6 +2238,7 @@ export function App() {
   // The session is the only Notes source. Never render the previous account's
   // list while waiting for a post-render effect to copy the new profile.
   const owner = notesOwner(session);
+  const lessonFeedbackScope = owner ? JSON.stringify([owner, generation, user.learning_language]) : undefined;
   const phrasebook = useMemo(() => owner ? normalizePhrasebookItems(user.phrasebook) : [], [owner, user.phrasebook]);
   useLayoutEffect(() => {
     activeNotes.current = owner ? generation : null;
@@ -2844,9 +2846,15 @@ export function App() {
     const responseText = formatLearningRecord(record, copy, copy("done", "Done."));
     const transcript = asText(record.transcript || text || (voiceFile ? copy("voice_message", "Voice message") : imageFile ? copy("image_message", "Image message") : ""), "");
     const nextMessages = [
-      panelMessage(responseText, "success", mode === "lesson" ? copy("lesson_feedback", "Lesson feedback") : copy("practice_feedback", "Practice feedback"), mode === "lesson" ? { ...record, task_id: activeLessonTaskId, learner_answer: record.transcript || text } : record, mode),
+      panelMessage(responseText, "success", mode === "lesson" ? copy("lesson_feedback", "Lesson feedback") : copy("practice_feedback", "Practice feedback"), mode === "lesson" ? {
+        ...record, task_id: activeLessonTaskId, learner_answer: voiceFile ? record.transcript : text,
+        lesson_answer_format: format, lesson_feedback_scope: lessonFeedbackScope,
+      } : record, mode),
     ];
-    if (transcript) nextMessages.push({ id: `${Date.now()}-user`, role: "user", title: copy("you", "You"), body: transcript, meta: mode });
+    if (transcript) nextMessages.push({
+      id: `${Date.now()}-user`, role: "user", title: copy("you", "You"), body: transcript, meta: mode,
+      details: mode === "lesson" ? { task_id: activeLessonTaskId, lesson_feedback_scope: lessonFeedbackScope } : undefined,
+    });
     setMessages((current) => [
       ...nextMessages,
       ...current,
@@ -3660,6 +3668,7 @@ export function App() {
 
   const viewProps: ViewRendererProps = {
     activeView,
+    lessonFeedbackScope,
     user,
     copy,
     busy,
@@ -5491,6 +5500,7 @@ function PaymentModal({
 
 type ViewRendererProps = {
   activeView: ViewId;
+  lessonFeedbackScope?: string;
   user: UserProfile;
   copy: (key: string, fallback: string) => string;
   busy: string | null;
@@ -7641,6 +7651,7 @@ function TeacherDashboardView({ user, session, vocabulary, mistakes, copy, aiTut
 function ChatWorkView({
   cardKey = "",
   mode,
+  lessonFeedbackScope,
   messages,
   activeLessonTaskId,
   draft,
@@ -7663,27 +7674,41 @@ function ChatWorkView({
   isPhraseSaved,
   setView,
   loadMistakes,
-}: Pick<ViewRendererProps, "messages" | "activeLessonTaskId" | "draft" | "setDraft" | "voiceFile" | "imageFile" | "setVoiceFile" | "setImageFile" | "startLesson" | "submitLesson" | "submitPractice" | "startShadowing" | "submitShadowing" | "shadowingTarget" | "busy" | "copy" | "user" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & Partial<Pick<ViewRendererProps, "submitPronunciation">> & { cardKey?: string; mode: "lesson" | "practice" | "shadowing" }) {
+}: Pick<ViewRendererProps, "lessonFeedbackScope" | "messages" | "activeLessonTaskId" | "draft" | "setDraft" | "voiceFile" | "imageFile" | "setVoiceFile" | "setImageFile" | "startLesson" | "submitLesson" | "submitPractice" | "startShadowing" | "submitShadowing" | "shadowingTarget" | "busy" | "copy" | "user" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & Partial<Pick<ViewRendererProps, "submitPronunciation">> & { cardKey?: string; mode: "lesson" | "practice" | "shadowing" }) {
   const isLesson = mode === "lesson";
   const isPractice = mode === "practice";
   const isShadowing = mode === "shadowing";
   const submit = isLesson ? submitLesson : isPractice ? submitPractice : submitShadowing;
-  const scopedMessages = messages.filter((message) => message.meta === mode);
+  const scopedMessages = messages.filter((message) =>
+    message.meta === mode &&
+    (!isLesson || !message.details?.lesson_feedback_scope || message.details.lesson_feedback_scope === lessonFeedbackScope),
+  );
+  const lessonHasActiveTask = isLesson && Boolean(activeLessonTaskId);
+  const completedMessage = isLesson && !lessonHasActiveTask
+    ? scopedMessages.find((message) => message.tone === "success" && Boolean(message.details?.task_id))
+    : undefined;
+  const completedAnswer = completedMessage?.details;
+  const interfaceCode = normalizeAppLocale(user.interface_language);
+  const feedbackLocale = interfaceCode === "ru" || interfaceCode === "en" ? interfaceCode : null;
+  const learnerAnswer = recordField(completedAnswer ?? {}, ["learner_answer", "transcript"]);
+  const focusedCorrection = feedbackLocale && completedAnswer?.lesson_answer_format === "text"
+    ? pickOrdinaryLessonCorrection(learnerAnswer, completedAnswer.mistakes)
+    : null;
   const shadowingTitle = copy("listening_phrase", "Listening phrase");
   const visibleMessages = isShadowing
     ? scopedMessages.filter((message) => !(message.title === shadowingTitle && cleanAppText(message.body).trim() === cleanAppText(shadowingTarget).trim()))
-    : scopedMessages;
+    : focusedCorrection && completedMessage
+      ? scopedMessages.filter((message) => message.id !== completedMessage.id &&
+        !(message.role === "user" && message.details?.task_id === completedAnswer?.task_id))
+      : scopedMessages;
   const showOutput = !isShadowing || visibleMessages.length > 0;
   const practiceEmpty = isPractice && !visibleMessages.length;
   const phraseCandidates = isLesson || isPractice || isShadowing ? phraseCandidatesFromMessages(scopedMessages, user.learning_language || "") : [];
-  const lessonHasActiveTask = isLesson && Boolean(activeLessonTaskId);
-  const completedAnswer = isLesson && !lessonHasActiveTask
-    ? scopedMessages.find((message) => message.tone === "success" && Boolean(message.details?.task_id))?.details
-    : undefined;
   const lessonMistakes = recordMistakes(completedAnswer?.mistakes);
-  const reviewPhrase = recordField(lessonMistakes[0] ?? {}, ["correction"]) || recordField(completedAnswer ?? {}, ["correction", "model_phrase"]);
-  const learnerAnswer = recordField(completedAnswer ?? {}, ["learner_answer", "transcript"]);
-  const primaryExplanation = recordField(lessonMistakes[0] ?? {}, ["explanation"]) || recordField(completedAnswer ?? {}, ["explanation"]);
+  const legacyMistake = completedAnswer?.lesson_answer_format === "text" && feedbackLocale ? {} : lessonMistakes[0] ?? {};
+  const reviewPhrase = focusedCorrection?.example || recordField(legacyMistake, ["correction"]) ||
+    recordField(completedAnswer ?? {}, ["correction", "model_phrase"]);
+  const primaryExplanation = recordField(legacyMistake, ["explanation"]) || recordField(completedAnswer ?? {}, ["explanation"]);
   const lessonComposerLocked = isLesson && !lessonHasActiveTask;
   const summaryRef = useRef<HTMLElement>(null);
   const wasAnswering = useRef(lessonHasActiveTask);
@@ -7714,7 +7739,7 @@ function ChatWorkView({
       ) : null}
       {showOutput ? (
         <div className="chat-workspace__output">
-          {isLesson && !visibleMessages.length ? (
+          {isLesson && !visibleMessages.length && !completedAnswer ? (
             <section className="v2-panel lesson-empty-v2">
               <span className="eyebrow">{copy("new_lesson_title", "New lesson")}</span>
               <h2>{copy("lesson_waiting_title", "Нажмите «Новый урок»")}</h2>
@@ -7732,14 +7757,21 @@ function ChatWorkView({
             </section>
           ) : (
             <>
-              <ChatPanel messages={visibleMessages} copy={copy} targetLanguage={user.learning_language} />
+              {visibleMessages.length > 0 && <ChatPanel messages={visibleMessages} copy={copy} targetLanguage={user.learning_language} />}
               {completedAnswer ? (
                 <section className="v2-panel lesson-result-summary" ref={summaryRef} tabIndex={-1} aria-labelledby="lesson-result-title">
                   <h2 id="lesson-result-title">{copy("tutor_lesson_complete", "Lesson complete")}</h2>
-                  <p>{reviewPhrase ? copy("lesson_review_tomorrow", "Try saying the corrected phrase from memory tomorrow.") : copy("lesson_review_tomorrow_generic", "Tomorrow, try answering this task again from memory.")}</p>
-                  {learnerAnswer && <p>{copy("you", "Your answer")}: <span lang={user.learning_language} dir="auto">{learnerAnswer}</span></p>}
-                  {reviewPhrase && <AudioActionRow clips={[{ label: copy("correct_variant", "Correct variant"), text: reviewPhrase, targetLanguage: user.learning_language }]} />}
-                  {primaryExplanation && <p dir="auto">{primaryExplanation}</p>}
+                  {focusedCorrection && feedbackLocale ? (
+                    <LessonTextFeedback key={completedMessage?.id} answer={learnerAnswer} correction={focusedCorrection}
+                      feedback={completedMessage?.body} locale={feedbackLocale} language={user.learning_language} />
+                  ) : (
+                    <>
+                      <p>{reviewPhrase ? copy("lesson_review_tomorrow", "Try saying the corrected phrase from memory tomorrow.") : copy("lesson_review_tomorrow_generic", "Tomorrow, try answering this task again from memory.")}</p>
+                      {learnerAnswer && <p>{copy("you", "Your answer")}: <span lang={user.learning_language} dir="auto">{learnerAnswer}</span></p>}
+                      {primaryExplanation && <p dir="auto">{primaryExplanation}</p>}
+                    </>
+                  )}
+                  {reviewPhrase && <AudioActionRow clips={[{ label: copy("correct_variant", "Correct variant"), text: reviewPhrase, targetLanguage: user.learning_language, showText: !focusedCorrection }]} />}
                   {reviewPhrase && submitPronunciation && user.premium && (
                     <LessonVoiceRetry
                       key={String(completedAnswer.task_id) + reviewPhrase}
@@ -7752,7 +7784,7 @@ function ChatWorkView({
                       busy={busy === "pronunciation"}
                     />
                   )}
-                  {lessonMistakes.length > 1 && <details>
+                  {!focusedCorrection && lessonMistakes.length > 1 && <details>
                     <summary>{copy("mistakes", "Mistakes")} · {lessonMistakes.length - 1}</summary>
                     <ul>{lessonMistakes.slice(1).map((mistake, index) => (
                       <li key={index} dir="auto">{recordField(mistake, ["correction"])} {recordField(mistake, ["explanation"])}</li>

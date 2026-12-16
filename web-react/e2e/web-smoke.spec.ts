@@ -1797,6 +1797,85 @@ test("lesson answer shortcut focuses a reachable reply and keeps lesson progress
   await expect(page).toHaveURL(/view=word-game/);
 });
 
+
+test("ordinary text lesson offers one focused correction and a local self-check", async ({ page }, testInfo) => {
+  const localOrigin = new URL(testInfo.project.use.baseURL!).origin;
+  await page.context().route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === localOrigin && !url.pathname.startsWith("/api/")
+      ? route.fallback() : route.abort();
+  });
+  const answers: Array<unknown> = [];
+  const lessonMutations: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST") return;
+    const { pathname } = new URL(request.url());
+    if (/^\/api\/(?:lesson|mistakes|practice|pronunciation)\b/.test(pathname)) lessonMutations.push(pathname);
+  });
+  await page.route("**/api/lesson/start", (route) => route.fulfill({ json: {
+    lesson: "Ask about a hotel booking you made yesterday.",
+  } }));
+  await page.route("**/api/lesson/answer", (route) => {
+    answers.push(route.request().postDataJSON());
+    const first = answers.length === 1;
+    return route.fulfill({ json: first ? {
+      feedback: "A longer coach comment. Make the time reference clearer.",
+      from_voice: false, transcript: "I booked a room yesterday.",
+      correction_audio_text: "Did you receive my hotel booking?",
+      mistakes: [
+        { word: "ook", correction: "look", explanation: "A false substring match." },
+        { word: "BOOK", correction: "book", explanation: "No change." },
+        { word: "book", correction: "booked", explanation: "Use the past tense for yesterday." },
+        { word: "room", correction: "quiet room", explanation: "An optional detail." },
+      ],
+    } : {
+      feedback: "That request works as written.",
+      from_voice: false, transcript: "Can you confirm my reservation?",
+      correction_audio_text: "Could you confirm my reservation, please?",
+      mistakes: [],
+    } });
+  });
+  await page.goto("/app/?view=lesson");
+  await page.locator(".lesson-empty-v2 button").click();
+  await page.locator(".composer-panel-v2 textarea").fill("I book a room yesterday.");
+  await page.locator(".composer-submit-v2").click();
+
+  const result = page.locator(".lesson-result-summary");
+  await expect(result).toBeFocused();
+  await expect(result.getByText("I book a room yesterday.", { exact: true })).toBeVisible();
+  await expect(result.getByText("booked", { exact: true })).toBeVisible();
+  await expect(result.getByText("Did you receive my hotel booking?", { exact: true })).toHaveCount(0);
+  await expect(result.getByText("Use the past tense for yesterday.", { exact: true })).toBeHidden();
+  await expect(page.locator(".chat-interface")).not.toContainText("A longer coach comment.");
+  const why = result.getByText("Почему?", { exact: true });
+  await why.focus();
+  await page.keyboard.press("Enter");
+  await expect(result.getByText("Use the past tense for yesterday.", { exact: true })).toBeVisible();
+  await expect(result.getByText("An optional detail.", { exact: true })).toBeHidden();
+  await result.getByText("Подробный разбор", { exact: true }).click();
+  await expect(result.getByText("A longer coach comment.", { exact: false })).toBeVisible();
+
+  const train = result.getByRole("button", { name: "Потренироваться в тексте" });
+  await train.focus();
+  await page.keyboard.press("Enter");
+  const draft = result.getByRole("textbox", { name: "Тренировочный ответ" });
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveAccessibleDescription("Этот черновик не отправляется. Проверки и XP нет.");
+  await draft.fill("I booked a room yesterday.");
+  await page.keyboard.press("Enter");
+  await result.getByRole("button", { name: "Сверить с образцом" }).click();
+  await expect(result.getByRole("heading", { name: "Для самопроверки" })).toBeFocused();
+  await expect(result.locator(".lesson-text-feedback__comparison").getByText("I booked a room yesterday.", { exact: true })).toBeVisible();
+  expect(answers).toEqual([{ text: "I book a room yesterday." }]);
+  expect(lessonMutations).toEqual(["/api/lesson/start", "/api/lesson/answer"]);
+
+  await result.locator(".lesson-panel-next-v2").click();
+  await page.locator(".composer-panel-v2 textarea").fill("Can you confirm my reservation?");
+  await page.locator(".composer-submit-v2").click();
+  await expect(page.locator(".chat-interface")).toContainText("That request works as written.");
+  await expect(result.getByRole("button", { name: "Потренироваться в тексте" })).toHaveCount(0);
+  await expect(result.getByRole("textbox", { name: "Тренировочный ответ" })).toHaveCount(0);
+});
 test("next long lesson starts at the document beginning after completing the previous lesson", async ({ page }) => {
   let starts = 0;
   await page.unroute("**/api/lesson/start");
