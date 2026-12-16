@@ -198,6 +198,7 @@ func (api *webAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ai-tutor/finish", api.handleAITutorFinish)
 	mux.HandleFunc("/api/lesson/start", api.handleLessonStart)
 	mux.HandleFunc("/api/lesson/answer", api.handleLessonAnswer)
+	mux.HandleFunc("/api/lesson/text-retry", api.handleOrdinaryLessonTextRetry)
 	mux.HandleFunc("/api/practice", api.handlePractice)
 	mux.HandleFunc("/api/practice/text-questions", api.handleTextPracticeQuestions)
 	mux.HandleFunc("/api/shadowing/start", api.handleShadowingStart)
@@ -2184,7 +2185,7 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusInternalServerError, "Could not read the lesson result.")
 			return
 		}
-		api.writeOrdinaryLessonFeedback(w, user, result, "", true)
+		api.writeOrdinaryLessonFeedback(w, r, user, attempt, result, "", true)
 		return
 	}
 	text, fromVoice, pronunciation, ok := api.readLearningAnswerInput(w, r, user, "", input)
@@ -2237,7 +2238,7 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 		refreshed = user
 		refreshed.Mode, refreshed.LastLessonPrompt, refreshed.LastLessonAttemptID = "idle", "", ""
 	}
-	api.writeOrdinaryLessonFeedback(w, refreshed, result, promotedTo, false)
+	api.writeOrdinaryLessonFeedback(w, r, refreshed, attempt, result, promotedTo, false)
 }
 
 func (api *webAPI) handlePractice(w http.ResponseWriter, r *http.Request) {

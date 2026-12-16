@@ -108,13 +108,18 @@ func (input ordinaryLessonInput) fingerprint(secret []byte, id int64, attempt st
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (api *webAPI) writeOrdinaryLessonFeedback(w http.ResponseWriter, user userState, result ordinaryLessonFeedback, promotedTo string, replayed bool) {
-	writeJSON(w, http.StatusOK, map[string]any{
+func (api *webAPI) writeOrdinaryLessonFeedback(w http.ResponseWriter, r *http.Request, user userState, attempt string, result ordinaryLessonFeedback, promotedTo string, replayed bool) {
+	payload := map[string]any{
 		"feedback": result.Feedback, "transcript": result.Transcript, "from_voice": result.FromVoice,
 		"pronunciation": pronunciationAssessmentDTO(result.Pronunciation), "mistakes": result.Mistakes,
 		"correction_audio_text": result.CorrectionAudioText, "promoted_to": promotedTo, "replayed": replayed,
 		"user": api.userDTO(user),
-	})
+	}
+	if challenge := api.offerOrdinaryLessonTextRetry(r, user, attempt, result); challenge != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		payload["text_retry"] = challenge
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *sqliteStore) loadOrdinaryLessonReceipt(user userState, attempt string, now time.Time) (*ordinaryLessonReceipt, error) {
