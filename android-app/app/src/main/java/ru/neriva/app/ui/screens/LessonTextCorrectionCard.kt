@@ -23,6 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -40,12 +45,20 @@ internal val LessonTextPracticeSaver = listSaver<LessonTextPractice, String>(
     restore = { LessonTextPractice.restore(it) },
 )
 
+internal data class LessonTextTransferEnrollmentUi(
+    val dueAt: Instant?,
+    val busy: Boolean,
+    val failed: Boolean,
+    val onEnroll: () -> Unit,
+)
+
 internal data class LessonTextRetryUi(
     val instruction: String,
     val busy: Boolean,
     val failed: Boolean,
     val result: LessonTextRetryFeedback?,
     val onCheck: (String) -> Unit,
+    val enrollment: LessonTextTransferEnrollmentUi? = null,
 )
 
 @Composable
@@ -108,7 +121,7 @@ internal fun LessonTextCorrectionCard(
                 retry?.let { Text(it.instruction, style = MaterialTheme.typography.bodyMedium) }
                 OutlinedTextField(
                     value = practice.draft.orEmpty(),
-                    enabled = retry?.busy != true,
+                    enabled = retry?.busy != true && retry?.enrollment?.busy != true,
                     onValueChange = { onPractice(practice.edit(it)) },
                     label = { Text(stringResource(R.string.lesson_text_draft_label)) },
                     modifier = Modifier.fillMaxWidth().focusRequester(editorFocus),
@@ -117,7 +130,7 @@ internal fun LessonTextCorrectionCard(
                 if (retry != null) {
                     OutlinedButton(
                         onClick = { retry.onCheck(practice.draft.orEmpty()) },
-                        enabled = !retry.busy && practice.draft.orEmpty().canCheckLessonTextRetry(),
+                        enabled = !retry.busy && retry.enrollment?.busy != true && practice.draft.orEmpty().canCheckLessonTextRetry(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(if (retry.busy) R.string.lesson_checking else R.string.lesson_text_retry_check))
@@ -139,6 +152,7 @@ internal fun LessonTextCorrectionCard(
                             Text(checked.feedback, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    retry.enrollment?.let { LessonTextTransferEnrollmentControls(it) }
                 }
                 LaunchedEffect(moveFocusToEditor) {
                     if (moveFocusToEditor) {
@@ -151,6 +165,36 @@ internal fun LessonTextCorrectionCard(
                 Text(stringResource(if (fullOpen) R.string.lesson_text_hide_full else R.string.lesson_text_show_full))
             }
             if (fullOpen) Text(feedback, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun LessonTextTransferEnrollmentControls(state: LessonTextTransferEnrollmentUi) {
+    val due = state.dueAt
+    if (due != null) {
+        val date = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(LocalConfiguration.current.locales[0]).withZone(ZoneId.systemDefault()).format(due)
+        Text(
+            stringResource(R.string.lesson_text_transfer_scheduled, date),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    } else {
+        Text(stringResource(R.string.lesson_text_transfer_enroll_hint), style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(
+            onClick = state.onEnroll,
+            enabled = !state.busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(if (state.busy) R.string.lesson_text_transfer_scheduling else R.string.lesson_text_transfer_enroll))
+        }
+        if (state.failed) {
+            Text(
+                stringResource(R.string.lesson_text_transfer_schedule_failed),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

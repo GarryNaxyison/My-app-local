@@ -14,6 +14,7 @@ data class LearningReview(
     val title: String = "",
     @SerialName("due_at") val dueAt: String = "",
     val status: String = "",
+    @SerialName("text_transfer") val textTransfer: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable

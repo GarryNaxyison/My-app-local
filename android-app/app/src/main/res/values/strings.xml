@@ -1011,4 +1011,14 @@
     <string name="lesson_text_retry_connection">Unable to check this version. Your draft is still here.</string>
     <string name="lesson_text_retry_accepted">This version works</string>
     <string name="lesson_text_retry_not_checked">This version was not checked</string>
+    <string name="lesson_text_transfer_enroll_hint">Try a new situation on the same review row after 24 hours, if the original mistake is still available. No reminder.</string>
+    <string name="lesson_text_transfer_enroll">Add practice to Today</string>
+    <string name="lesson_text_transfer_scheduling">Adding practice…</string>
+    <string name="lesson_text_transfer_scheduled">From %1$s, open it on the same Today review row if the original mistake is still available. No reminder.</string>
+    <string name="lesson_text_transfer_schedule_failed">Could not add practice. You can try again.</string>
+    <string name="lesson_text_transfer_open">Try in a new situation</string>
+    <string name="lesson_text_transfer_send_hint">Only sent when you tap Check this version. No XP.</string>
+    <string name="lesson_text_transfer_unavailable">This check is no longer available. You can return to the review list.</string>
+    <string name="lesson_text_transfer_close">Close practice</string>
+    <string name="lesson_text_transfer_done">Back to reviews</string>
 </resources>

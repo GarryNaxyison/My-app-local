@@ -44,6 +44,7 @@ internal fun String.canCheckLessonTextRetry(): Boolean =
 
 /** Owned by one lesson composition. Never save the capability, scope, or result. */
 internal class LessonTextRetrySession(private val now: () -> Instant = Instant::now) {
+    val enrollment = LessonTextTransferEnrollmentSession(now)
     var offer by mutableStateOf<LessonTextRetryChallenge?>(null)
         private set
     var result by mutableStateOf<LessonTextRetryFeedback?>(null)
@@ -81,6 +82,7 @@ internal class LessonTextRetrySession(private val now: () -> Instant = Instant::
 
     fun reconcile(current: LessonTextRetryScope?) {
         if (offer != null && active(current) == null) clear()
+        else enrollment.reconcile(current)
     }
 
     private fun clear() {
@@ -91,6 +93,7 @@ internal class LessonTextRetrySession(private val now: () -> Instant = Instant::
 
     fun discardResult() {
         generation++
+        enrollment.reset()
         result = null
         busy = false
         failed = false
@@ -111,6 +114,7 @@ internal class LessonTextRetrySession(private val now: () -> Instant = Instant::
         val challenge = active(scope) ?: return
         if (scope == null || busy || !draft.canCheckLessonTextRetry()) return
         val ticket = ++generation
+        enrollment.reset()
         result = null
         failed = false
         busy = true
@@ -130,6 +134,9 @@ internal class LessonTextRetrySession(private val now: () -> Instant = Instant::
             }
             if (outcome != null && response.feedback.isNotBlank()) {
                 result = LessonTextRetryFeedback(outcome, response.feedback)
+                if (outcome == LessonTextRetryOutcome.Accepted) {
+                    enrollment.accept(response.transferEnrollment, scope, challenge.expiresAt)
+                }
             } else {
                 failed = true
             }

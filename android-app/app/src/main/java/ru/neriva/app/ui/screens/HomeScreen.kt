@@ -79,7 +79,8 @@ fun HomeScreen(navController: NavHostController) {
                             ) { Text(stringResource(R.string.trip_title)) }
                         }
                         key(state.session?.account?.login, user.learningLanguage) {
-                            TodayReview(user.premium, !user.activeLessonPrompt.isNullOrBlank()) {
+                            TodayReview(user.premium, !user.activeLessonPrompt.isNullOrBlank(),
+                                textTransferProfile = user.learningLanguage to user.interfaceLanguage) {
                                 navController.navigate(it) { launchSingleTop = true }
                             }
                         }

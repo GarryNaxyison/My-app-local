@@ -1008,4 +1008,14 @@
     <string name="lesson_text_retry_connection">Не удалось проверить вариант. Черновик остался на экране.</string>
     <string name="lesson_text_retry_accepted">Этот вариант подходит</string>
     <string name="lesson_text_retry_not_checked">Этот вариант не проверен</string>
+    <string name="lesson_text_transfer_enroll_hint">Через 24 часа попробуйте новую ситуацию у той же ошибки в «Сегодня», если ошибку ещё можно повторить. Напоминания не будет.</string>
+    <string name="lesson_text_transfer_enroll">Добавить тренировку в «Сегодня»</string>
+    <string name="lesson_text_transfer_scheduling">Добавляем тренировку…</string>
+    <string name="lesson_text_transfer_scheduled">С %1$s эту тренировку можно открыть у той же ошибки в «Сегодня», если ошибку ещё можно повторить. Без напоминания.</string>
+    <string name="lesson_text_transfer_schedule_failed">Не удалось добавить тренировку. Можно попробовать ещё раз.</string>
+    <string name="lesson_text_transfer_open">Попробовать в новой ситуации</string>
+    <string name="lesson_text_transfer_send_hint">Текст отправится только после нажатия кнопки проверки. XP не начисляется.</string>
+    <string name="lesson_text_transfer_unavailable">Эта проверка больше недоступна. Можно вернуться к списку повторений.</string>
+    <string name="lesson_text_transfer_close">Закрыть тренировку</string>
+    <string name="lesson_text_transfer_done">Вернуться к повторениям</string>
 </resources>

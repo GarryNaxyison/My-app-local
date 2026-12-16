@@ -284,6 +284,19 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
                                     retrySession.check(draft, { currentRetryScope() }, app.lessonTextRetryApi::check)
                                 }
                             },
+                            enrollment = retrySession.enrollment.let { enrollment ->
+                                if (enrollment.active(renderedRetryScope) == null && enrollment.scheduledAt == null) null
+                                else LessonTextTransferEnrollmentUi(
+                                    dueAt = enrollment.scheduledAt,
+                                    busy = enrollment.busy,
+                                    failed = enrollment.failed,
+                                    onEnroll = {
+                                        retryScope.launch {
+                                            enrollment.enroll({ currentRetryScope() }, app.lessonTextRetryApi::enrollTransfer)
+                                        }
+                                    },
+                                )
+                            },
                         )
                     }
                     LessonTextCorrectionCard(answer, it, primaryCorrection, textPractice, check) { state ->
