@@ -2206,12 +2206,9 @@ func (api *webAPI) handleLessonAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	feedback, mistakesJSON := splitFeedbackAndMistakes(raw)
-	entries := parseMistakesJSON(mistakesJSON, time.Now().UTC())
-	if len(entries) == 0 && strings.TrimSpace(mistakesJSON) == "" {
-		entries = api.extractWebMistakes(r.Context(), user, language, interfaceLanguage, "lesson answer", user.LastLessonPrompt, text, feedback)
-	}
+	entries, correctionAudio := selectOrdinaryLessonHint(text, parseMistakesJSON(mistakesJSON, time.Now().UTC()), language.Code, interfaceLanguage.Code)
 	result := ordinaryLessonFeedback{Feedback: feedback, Transcript: text, FromVoice: fromVoice,
-		Pronunciation: pronunciation, Mistakes: entries, CorrectionAudioText: lessonCorrectionPronunciationText(feedback, entries)}
+		Pronunciation: pronunciation, Mistakes: entries, CorrectionAudioText: correctionAudio}
 	var newReceipt *ordinaryLessonReceipt
 	if attempt != "" {
 		data, err := json.Marshal(result)

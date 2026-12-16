@@ -140,7 +140,7 @@ func TestWebOrdinaryLessonCanRetryAfterFeedbackFailure(t *testing.T) {
 			return nil, errors.New("synthetic connectivity failure")
 		}),
 	})
-	status, _ := requestJSONRaw(t, api, cookie, http.MethodPost, "/api/lesson/answer", map[string]any{"text": "A short example."})
+	status, _ := requestJSONRaw(t, api, cookie, http.MethodPost, "/api/lesson/answer", map[string]any{"text": "I saw a example."})
 	if status != http.StatusBadGateway {
 		t.Fatalf("failed check returned %d, want 502", status)
 	}
@@ -160,7 +160,7 @@ func TestWebOrdinaryLessonCanRetryAfterFeedbackFailure(t *testing.T) {
 			}, nil
 		}),
 	})
-	answer := requestJSON(t, api, cookie, http.MethodPost, "/api/lesson/answer", map[string]any{"text": "A short example."})
+	answer := requestJSON(t, api, cookie, http.MethodPost, "/api/lesson/answer", map[string]any{"text": "I saw a example."})
 	if answer["feedback"] != "Check done." {
 		t.Fatalf("missing feedback on retry: %#v", answer["feedback"])
 	}

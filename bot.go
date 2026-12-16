@@ -2821,13 +2821,12 @@ func (b *bot) handleLessonAnswer(ctx context.Context, chatID int64, user userSta
 
 	feedback, mistakesJSON := splitFeedbackAndMistakes(raw)
 
-	entries := parseMistakesJSON(mistakesJSON, time.Now().UTC())
+	entries, correctionAudio := selectOrdinaryLessonHint(text, parseMistakesJSON(mistakesJSON, time.Now().UTC()), language.Code, interfaceLanguage.Code)
 	if len(entries) > 0 {
 		if saveErr := b.store.addMistakes(user.TelegramID, user.LearningLanguage, entries); saveErr != nil {
 			log.Printf("addMistakes (lesson) for %d: %v", user.TelegramID, saveErr)
 		}
 	}
-	correctionAudio := lessonCorrectionPronunciationText(feedback, entries)
 
 	if err := b.store.completeLesson(user.TelegramID); err != nil {
 		return err

@@ -240,23 +240,28 @@ func lessonPrompt(language learningLanguage, interfaceLanguage learningLanguage,
 	}
 }
 
+const ordinaryLessonHintPolicy = "For ordinary lesson feedback, accept a valid paraphrase or grammatical variant; do not invent a correction to fill the format. " +
+	"Prioritize a single change that matters to the task or understanding. Use a short verbatim span from the actual learner answer, not copied from the task or a model sentence. " +
+	"Preserve the learner's meaning, including the people, place, time, numerical details and polarity. Do not guess what an ambiguous or mixed-language answer meant; name one detail to clarify without marking it wrong. " +
+	"When there is an actionable correction, show a natural target-language example, optionally give one clear reason, and invite one short retry of that same idea at the learner's level. " +
+	"Keep explanations in the interface language and the example in the target language. Use respectful, neutral wording, no shaming or generic praise, and return at most one structured correction."
+
 // feedbackPrompt asks the AI to return feedback AND a JSON block with mistakes.
 // The JSON block is appended after a sentinel line so we can split it off cleanly.
 func feedbackPrompt(language learningLanguage, interfaceLanguage learningLanguage, level, task, answer string) []chatMessage {
 	userPrompt := "Target language: " + language.NativeName + "\nLevel: " + level + "\nTask:\n" + task + "\n\nLearner answer:\n" + answer + "\n\n" +
-		"Check the answer and finish the task. Reply mostly in " + interfaceLanguage.NativeName + ". Return exactly three compact numbered sections in " + interfaceLanguage.NativeName + ": " +
-		"1) corrected version with only the natural target-language answer, 2) one highest-impact thing to improve with a short reason, 3) mini-summary with one repeatable phrase from the correction. " +
-		"Prioritize a correction the learner can reuse tomorrow over a long grammar lecture. " +
-		"Do not ask a follow-up question. Do not continue the lesson. Keep the feedback under 1000 characters. " +
+		"Check the answer against the task. Reply briefly in " + interfaceLanguage.NativeName + ", with any example in the target language alone. " +
+		"If the answer already communicates the required idea, acknowledge that specifically without requiring a rewrite. " +
+		"Use no more than three short plain-text lines and keep feedback under 1000 characters. " +
 		"The feedback must be plain text only: no Markdown, no asterisks, no # headings.\n\n" +
 		"After the feedback, on a new line write exactly: ---MISTAKES---\n" +
-		"Then write a JSON array of mistakes found in the learner's answer. " +
+		"Then write a JSON array with the single most useful grounded correction, or []. " +
 		"Each object must have these keys: \"word\" (the wrong word or phrase the learner wrote), " +
-		"\"correction\" (the correct version in " + language.NativeName + "), \"explanation\" (one short sentence in " + interfaceLanguage.NativeName + " why it is wrong). " +
-		"If there are no mistakes, write an empty array: []. Example:\n" +
+		"\"correction\" (the correct version in " + language.NativeName + "), \"explanation\" (one short sentence in " + interfaceLanguage.NativeName + " or an empty string). " +
+		"If unsure, there is no exact source span, or there is no real mistake, write an empty array: []. Example:\n" +
 		"[{\"word\":\"I goed\",\"correction\":\"I went\",\"explanation\":\"Use the irregular past form went.\"}]"
 	return []chatMessage{
-		{Role: "system", Content: coachSystemPrompt(language, interfaceLanguage)},
+		{Role: "system", Content: coachSystemPrompt(language, interfaceLanguage) + "\n" + ordinaryLessonHintPolicy},
 		{
 			Role: "user",
 			Content: renderAppPrompt("lesson.feedback.user", userPrompt, mergePromptVars(commonPromptVars(language, interfaceLanguage), map[string]string{
