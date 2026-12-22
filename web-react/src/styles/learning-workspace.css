@@ -835,3 +835,22 @@ body:has(.v2-shell--learning),
 .product-preview-shell.v2-shell--learning .tutor-context-v2__head > span,
 .product-preview-shell.v2-shell--learning .file-controls-v2 { display: none; }
 .product-preview-shell.v2-shell--learning .tutor-session-v2 { display: block; }
+
+/* An explicit, local voice draft stays separate from the text and send action. */
+.voice-draft-v2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1 1 100%;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.voice-draft-v2 audio {
+  flex: 1 1 180px;
+  min-width: min(120px, 100%);
+  max-width: 100%;
+  height: 44px;
+}
+.voice-draft-v2 button { min-height: 44px; }
+.voice-input-shell:disabled { opacity: .55; cursor: not-allowed; }

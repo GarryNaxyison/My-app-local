@@ -101,6 +101,7 @@ type webAuthRequest struct {
 	ExpiresAt     time.Time
 	Profile       telegramWebProfile
 	Completed     bool
+	FailedCodes   int
 }
 
 func newWebAuthBroker() *webAuthBroker {
@@ -185,6 +186,15 @@ func (b *webAuthBroker) verifySiteCode(token string, code string, now time.Time)
 		return webAuthRequest{}, errors.New("сначала откройте Telegram и получите код")
 	}
 	if request.Code != code {
+		request.FailedCodes++
+		if request.FailedCodes >= 5 {
+			delete(b.requests, token)
+			if b.pendingBy[request.Profile.ID] == token {
+				delete(b.pendingBy, request.Profile.ID)
+			}
+		} else {
+			b.requests[token] = request
+		}
 		return webAuthRequest{}, errors.New("код не совпал")
 	}
 	request.Completed = true

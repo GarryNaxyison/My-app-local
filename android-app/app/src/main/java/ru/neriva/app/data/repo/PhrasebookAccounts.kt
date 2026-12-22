@@ -26,10 +26,11 @@ internal class PhrasebookAccounts {
 
     @Synchronized fun canApply(token: Long): Boolean = transition == null && token == revision
 
-    suspend fun activate(token: Long, owner: String?, cacheOwner: String?, cookie: String): Boolean =
-        cacheBarrier.withLock {
+    suspend fun activate(
+        token: Long, owner: String?, cacheOwner: String?, cookie: String, stillValid: () -> Boolean = { true },
+    ): Boolean = cacheBarrier.withLock {
             synchronized(this) {
-                if (!canApply(token)) return@synchronized false
+                if (!canApply(token) || !stillValid()) return@synchronized false
                 val actor = current.value
                 if (owner.isNullOrBlank() || cacheOwner.isNullOrBlank() || cookie.isEmpty()) {
                     if (actor != null) revision++
@@ -39,6 +40,17 @@ internal class PhrasebookAccounts {
                     current.value = PhrasebookActor(owner, cacheOwner, cookie)
                 }
                 true
+            }
+        }
+
+    suspend fun invalidateChangedCookie(readCookie: () -> String): PhrasebookActor? =
+        cacheBarrier.withLock {
+            synchronized(this) {
+                val actor = current.value
+                if (transition != null || actor == null || readCookie() == actor.cookie) return@synchronized null
+                revision++
+                current.value = null
+                actor
             }
         }
 
@@ -73,14 +85,26 @@ internal class PhrasebookAccounts {
     }
 }
 
+private val stableSessionShape = Regex("""(-?[1-9][0-9]{0,18})[.]([A-Za-z0-9_-]{43})""")
+
+/** Local partition only. Pass this from the authenticated result for the unchanged request cookie.
+ * The server verifies the session; this parser grants no authentication or API permissions.
+ */
 internal fun SessionData.notesOwner(cookie: String): String? {
     if (!authenticated) return null
+    val telegramId = user?.telegramAccount?.id?.takeIf { it > 0 }
     val identity = account?.login?.takeIf { it.isNotBlank() }?.let { "login:" + it }
-        ?: user?.telegramAccount?.id?.let { "telegram:" + it }
+        ?: telegramId?.let { "telegram:" + it }
         ?: return null
-    // Include the creation identity when the server supplies it, to isolate reused login names.
-    val stamp = user?.createdAt?.takeIf { it.isNotBlank() }?.let { "created:" + it }
-        ?: cookie.takeIf { it.isNotEmpty() }?.let { "session:" + phrasebookProfile(it) }
-        ?: return null
-    return identity + "|" + stamp
+    val signed = cookie.split(';').asSequence().map(String::trim)
+        .filter { it.substringBefore('=') == "poliglot_web_session" }
+        .map { it.substringAfter('=', "") }.toList().singleOrNull() ?: return null
+    val uid = stableSessionShape.matchEntire(signed)?.groupValues?.get(1)?.toLongOrNull() ?: return null
+    if (telegramId != null && telegramId != uid) return null
+    val stamp = user?.createdAt.orEmpty()
+    // A password-only learner has a new random ID after registration. A Telegram ID can
+    // be reused on re-registration; its nonce-bound signature distinguishes incarnations.
+    // Neither the raw cookie nor the signature is persisted as a cache key.
+    val incarnation = if (uid > 0 || stamp.isBlank()) phrasebookProfile(signed) else ""
+    return "verified:" + phrasebookProfile("$identity|uid:$uid|created:$stamp|instance:$incarnation")
 }

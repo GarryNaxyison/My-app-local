@@ -129,32 +129,58 @@ internal data class StudyState(
     }
 }
 
+@Serializable
+private data class StudyBinding(val owner: String, val cacheOwner: String, val cookieTag: String)
+
 internal class StudyStore(
     private val get: (String) -> String?,
+    private val currentCookie: () -> String,
     private val put: (String, String?) -> Unit,
 ) {
-    private val active = MutableStateFlow(get("study_owner"))
+    // V1 names were untyped login/Telegram IDs, with no proof of profile incarnation.
+    // Do not relabel unidentified decks or event queues as belonging to this login.
+    private val bindingKey = "study_identity_v2"
+    private fun sessionTag(cookie: String) = cookie.takeIf { it.isNotBlank() }?.let(::phrasebookProfile)
+    private fun verified(binding: StudyBinding?): StudyBinding? =
+        binding?.takeIf { it.cookieTag == sessionTag(currentCookie()) }
+
+    @Volatile private var binding =
+        verified(get(bindingKey)?.let { runCatching { Json.decodeFromString<StudyBinding>(it) }.getOrNull() })
+    private val active = MutableStateFlow(binding?.cacheOwner)
     val owners = active.asStateFlow()
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
-    val owner get() = active.value
+    val owner get() = verified(binding)?.cacheOwner
     private val sending = Mutex()
-    private fun key(id: String) = "study_v1:$id"
+    private val sendingEvents = Mutex()
+    private fun key(id: String) = "study_v2:" + phrasebookProfile(id)
 
-    @Synchronized fun activate(id: String?) {
-        if (owner == id) return
-        put("study_owner", id)
-        active.value = id
+    @Synchronized fun activate(actor: PhrasebookActor?) {
+        val next = actor?.takeIf { it.cacheOwner.isNotBlank() && it.owner.isNotBlank() }
+            ?.let { a -> sessionTag(a.cookie)?.let { StudyBinding(a.owner, a.cacheOwner, it) } }
+        // An older session request must not overwrite the newer local identity.
+        if (actor != null && verified(next) == null) return
+        setBinding(next)
     }
 
-    @Synchronized fun clearActive(delete: Boolean = false) {
-        if (delete) owner?.let { deleteProfile(it) }
-        activate(null)
+    private fun setBinding(next: StudyBinding?) {
+        if (binding == next && (next != null || get(bindingKey) == null)) return
+        put(bindingKey, next?.let { Json.encodeToString(it) })
+        binding = next
+        active.value = next?.cacheOwner
     }
 
-    @Synchronized fun deleteProfile(id: String) {
-        put(key(id), null)
-        if (owner == id) activate(null)
+    @Synchronized fun clearActive(expected: PhrasebookActor? = null) {
+        if (expected == null || binding?.let {
+                it.cacheOwner == expected.cacheOwner && it.cookieTag == sessionTag(expected.cookie)
+            } == true
+        ) setBinding(null)
+    }
+
+    @Synchronized fun deleteProfile(cacheOwner: String) {
+        require(cacheOwner.isNotBlank())
+        put(key(cacheOwner), null)
+        if (binding?.cacheOwner == cacheOwner) setBinding(null)
     }
 
     @Synchronized fun read(id: String): StudyState {
@@ -170,23 +196,33 @@ internal class StudyStore(
         return next
     }
 
-    private val sendingEvents = Mutex()
+    @Synchronized private fun snapshotFor(id: String): Pair<StudyBinding, StudyState>? {
+        val entry = verified(binding)?.takeIf { it.cacheOwner == id } ?: return null
+        return entry to read(id)
+    }
+
+    private fun stillOwns(entry: StudyBinding): Boolean = verified(binding) === entry
+
+    @Synchronized private fun applyReceipt(entry: StudyBinding, change: (StudyState) -> StudyState): Boolean {
+        if (!stillOwns(entry)) return false
+        update(entry.cacheOwner, change)
+        return true
+    }
 
     suspend fun syncStudyEvents(id: String, send: suspend (StudyEvent) -> Boolean) = sendingEvents.withLock {
-        if (owner != id) return@withLock
-        for (event in read(id).events) {
-            if (owner != id || !send(event.copy(owner = id)) || owner != id) break
-            update(id) { state -> state.copy(events = state.events.filterNot { it.id == event.id }) }
+        val (entry, snapshot) = snapshotFor(id) ?: return@withLock
+        for (event in snapshot.events) {
+            if (!stillOwns(entry) || !send(event.copy(owner = entry.owner))) break
+            if (!applyReceipt(entry) { state -> state.copy(events = state.events.filterNot { it.id == event.id }) }) break
         }
     }
 
     suspend fun sync(id: String, send: suspend (StudyBatch) -> Int) = sending.withLock {
-        if (owner != id) return@withLock
-        for (batch in read(id).pending.chunked(100)) {
-            if (owner != id || send(StudyBatch(id, batch)) != batch.size) break
-            if (owner != id) break
+        val (entry, snapshot) = snapshotFor(id) ?: return@withLock
+        for (batch in snapshot.pending.chunked(100)) {
+            if (!stillOwns(entry) || send(StudyBatch(entry.owner, batch)) != batch.size) break
             val confirmed = batch.mapTo(mutableSetOf()) { it.id }
-            update(id) { state -> state.copy(pending = state.pending.filterNot { it.id in confirmed }) }
+            if (!applyReceipt(entry) { state -> state.copy(pending = state.pending.filterNot { it.id in confirmed }) }) break
         }
     }
 }

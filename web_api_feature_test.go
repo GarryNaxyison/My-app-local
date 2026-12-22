@@ -1384,11 +1384,10 @@ func TestWebMistakeDeleteRemovesOneItem(t *testing.T) {
 	}
 }
 
-func TestWebLessonAndPracticeFallbackPersistMistakes(t *testing.T) {
+func TestWebLessonKeepsUnstructuredFeedbackAndPracticeFallbackPersistsMistakes(t *testing.T) {
 	api, store, cookie := newTestWebAPI(t)
 	responses := []string{
 		"1) She goes home.\n\n2) Use -s with she.\n\n3) Repeat: she goes.",
-		`[{"word":"She go home","correction":"She goes home","explanation":"Use -s with she in Present Simple."}]`,
 		"Model phrase: I would like coffee.\n\nQuestion audio: Would you like coffee?",
 		`[{"word":"I want coffee please","correction":"I would like coffee, please.","explanation":"Use a more natural polite request."}]`,
 	}
@@ -1420,8 +1419,17 @@ func TestWebLessonAndPracticeFallbackPersistMistakes(t *testing.T) {
 		t.Fatalf("save lesson: %v", err)
 	}
 	lesson := requestJSON(t, api, cookie, http.MethodPost, "/api/lesson/answer", map[string]any{"text": "She go home"})
-	if got, _ := lesson["mistakes"].([]any); len(got) != 1 {
-		t.Fatalf("expected lesson fallback mistake, got %#v", lesson)
+	if got, _ := lesson["mistakes"].([]any); len(got) != 0 || lesson["feedback"] != responses[0] || lesson["correction_audio_text"] != "" || call != 1 {
+		t.Fatalf("unstructured lesson must preserve feedback without secondary extraction or audio: calls=%d result=%#v", call, lesson)
+	}
+	lessonUser, err := store.getOrCreateUser(-42, "tester")
+	if err != nil || lessonUser.LessonCount != 1 || len(mistakesForLanguage(lessonUser)) != 0 {
+		t.Fatalf("unstructured lesson did not preserve progress without creating a mistake: %#v (%v)", lessonUser, err)
+	}
+	// A lesson without a usable structured hint must not pollute the review queue.
+	lessonQueue := requestJSON(t, api, cookie, http.MethodGet, "/api/learning-reviews", nil)
+	if items, _ := lessonQueue["items"].([]any); len(items) != 0 {
+		t.Fatalf("unstructured lesson persisted a guessed review: %#v", lessonQueue)
 	}
 	practice := requestJSON(t, api, cookie, http.MethodPost, "/api/practice", map[string]any{"text": "I want coffee please"})
 	if got, _ := practice["mistakes"].([]any); len(got) != 1 {
@@ -1432,14 +1440,14 @@ func TestWebLessonAndPracticeFallbackPersistMistakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mistakes := mistakesForLanguage(user)
-	if len(mistakes) != 2 {
-		t.Fatalf("expected two persisted mistakes, got %#v", mistakes)
+	if len(mistakes) != 1 || mistakes[0].Word != "I want coffee please" {
+		t.Fatalf("expected exactly the practice fallback mistake, got %#v", mistakes)
 	}
 	// Web roleplay sends its scenario prompt through the same practice endpoint.
 	queue := requestJSON(t, api, cookie, http.MethodGet, "/api/learning-reviews", nil)
 	reviews, _ := queue["items"].([]any)
-	if len(reviews) != 2 {
-		t.Fatalf("expected both saved mistakes in the review queue: %#v", queue)
+	if len(reviews) != 1 {
+		t.Fatalf("expected only the saved practice mistake in the review queue: %#v", queue)
 	}
 	reviewTitles := make(map[string]bool)
 	for _, review := range reviews {
@@ -1448,8 +1456,8 @@ func TestWebLessonAndPracticeFallbackPersistMistakes(t *testing.T) {
 			reviewTitles[item["title"].(string)] = true
 		}
 	}
-	if !reviewTitles["She go home"] || !reviewTitles["I want coffee please"] {
-		t.Fatalf("expected lesson and practice mistakes: %#v", queue)
+	if reviewTitles["She go home"] || !reviewTitles["I want coffee please"] {
+		t.Fatalf("expected practice fallback only, not lesson guess: %#v", queue)
 	}
 	if call != len(responses) {
 		t.Fatalf("expected %d OpenRouter calls, got %d", len(responses), call)

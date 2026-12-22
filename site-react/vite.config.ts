@@ -38,7 +38,17 @@ function productPreview() {
   };
   return {
     name: "neriva-product-preview",
-    configureServer: serve,
+    configureServer(server: ViteDevServer) {
+      if (process.env.NERIVA_TEST_SOURCE === "1") {
+        // Vite serves public files by exact name; the installed site also exposes the directory URL.
+        server.middlewares.use((req, _res, next) => {
+          const url = new URL(req.url || "/", "http://localhost");
+          if (url.pathname === "/knowledge/") req.url = `/knowledge/index.html${url.search}`;
+          next();
+        });
+      }
+      serve(server);
+    },
     configurePreviewServer: serve,
     writeBundle() {
       fs.writeFileSync(path.resolve(__dirname, outDir, "product-preview.html"), previewHtml());

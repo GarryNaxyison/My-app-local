@@ -26,12 +26,14 @@ private fun StudyPage(
     nav: NavHostController, title: Int,
     content: @Composable ColumnScope.(String, StudyState, ((StudyState) -> StudyState) -> Boolean) -> Unit,
 ) {
-    val store = NERIVAApp.instance.study
+    val app = NERIVAApp.instance
+    val store = app.study
+    val cookieGeneration by app.cookieJar.generation.collectAsState()
     val owner by store.owners.collectAsState()
     val revision by store.revision.collectAsState()
     ScreenScaffold(stringResource(title), nav) { padding ->
         val id = owner
-        val state = remember(id, revision) { id?.let { runCatching { store.read(it) }.getOrNull() } }
+        val state = remember(id, revision, cookieGeneration) { id?.let { runCatching { store.read(it) }.getOrNull() } }
         Column(Modifier.padding(padding).fillMaxSize().padding(16.dp), Arrangement.spacedBy(12.dp)) {
             if (id == null || state == null) {
                 Text(stringResource(R.string.request_failed))
@@ -101,7 +103,7 @@ internal fun OfflineScreen(nav: NavHostController, localOnly: Boolean = false) =
     StudyPage(nav, R.string.offline_decks) { owner, state, save ->
         val app = NERIVAApp.instance
         val actor by app.phrasebookAccounts.active.collectAsState()
-        val active = actor?.takeIf { it.owner == owner }
+        val active = actor?.takeIf { it.cacheOwner == owner }
         var editing by remember(active) { mutableStateOf(false) }
         if (editing && !localOnly && active != null) {
             key(active) {
@@ -165,7 +167,7 @@ private fun ColumnScope.DeckPicker(
                 check(app.phrasebookAccounts.active.value === actor)
                 app.apiClient.vocabulary(page, 10)
             }
-            if (app.phrasebookAccounts.active.value === actor && app.study.owner == actor.owner) {
+            if (app.phrasebookAccounts.active.value === actor && app.study.owner == actor.cacheOwner) {
                 options = (studyCards(phrases, words) + saved).distinctBy { it.id }
             }
         } catch (e: CancellationException) {

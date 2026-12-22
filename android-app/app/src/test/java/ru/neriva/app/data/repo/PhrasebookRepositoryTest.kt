@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import ru.neriva.app.data.api.OkResponse
 import ru.neriva.app.data.api.PhraseSuggestion
@@ -166,14 +169,37 @@ class PhrasebookRepositoryTest {
         assertEquals(b, accounts.active.value)
     }
 
+    @Test fun externalCookieRotationInvalidatesTheVisibleNotesActorAndPendingChecks() = runBlocking {
+        val accounts = PhrasebookAccounts()
+        val token = checkNotNull(accounts.checkToken())
+        accounts.activate(token, "owner", "login:owner|created:original", "old")
+        val actor = checkNotNull(accounts.active.value)
+        assertNull(accounts.invalidateChangedCookie { "old" })
+        assertSame(actor, accounts.invalidateChangedCookie { "new" })
+        assertNull(accounts.active.value)
+        assertFalse(accounts.canApply(token))
+        assertFalse(accounts.activate(token, "owner", actor.cacheOwner, "old"))
+    }
+
     @Test fun cacheIdentitySeparatesNumericLoginsAndReusedProfileNames() {
         val web = SessionData(authenticated = true, account = AccountInfo(login = "42"),
             user = UserProfile(createdAt = "initial"))
         val telegram = SessionData(authenticated = true,
             user = UserProfile(telegramAccount = TelegramAccount(id = 42), createdAt = "initial"))
-        check(web.notesOwner("fake") != telegram.notesOwner("fake"))
-        check(web.notesOwner("fake") != web.copy(user = UserProfile(createdAt = "later")).notesOwner("fake"))
-        assertEquals(null, web.copy(authenticated = false).notesOwner("fake"))
+        fun cookie(uid: Long, nonceShape: Char = 'A') = "poliglot_web_session=$uid." + nonceShape.toString().repeat(43)
+        val webKey = checkNotNull(web.notesOwner(cookie(-123)))
+        val telegramKey = checkNotNull(telegram.notesOwner(cookie(42)))
+        check(webKey != telegramKey)
+        check(webKey != web.copy(user = UserProfile(createdAt = "later")).notesOwner(cookie(-123)))
+        // Replacing the same username in the same UTC second issues a new verified UID.
+        check(webKey != web.notesOwner(cookie(-124)))
+        // Telegram can reuse its platform ID: a fresh session proof partitions that incarnation.
+        check(telegramKey != telegram.notesOwner(cookie(42, 'B')))
+        assertEquals(webKey, web.notesOwner("other=unchanged; " + cookie(-123, 'C')))
+        assertNull(telegram.notesOwner(cookie(-123)))
+        assertNull(web.notesOwner("unknown=value"))
+        assertNull(web.notesOwner(cookie(-123) + "; " + cookie(-124)))
+        assertNull(web.copy(authenticated = false).notesOwner(cookie(-123)))
     }
 
     @Test fun sessionChangeWaitsForAnAlreadyStartedRoomCommit() = runBlocking {

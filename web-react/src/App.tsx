@@ -1968,6 +1968,18 @@ function mistakeCategoryLabel(category: MistakeCategory, copy: (key: string, fal
 
 type ActiveLessonTextRetry = LessonTextRetryAction & { messageId: string; expiresAt: number };
 
+const tutorDraftPrefix = "poliglot-tutor-draft-v2:";
+
+function clearTutorDrafts() {
+  try {
+    const store = window.sessionStorage;
+    for (let index = store.length - 1; index >= 0; index--) {
+      const key = store.key(index);
+      if (key && (key.startsWith(tutorDraftPrefix) || key.startsWith("poliglot-tutor-draft:"))) store.removeItem(key);
+    }
+  } catch { /* Browser storage can be blocked. */ }
+}
+
 export function App() {
   const [scope, commitSession] = useState<SessionScope>({ session: null, generation: 0, closing: false });
   const { session, generation, closing } = scope;
@@ -1987,6 +1999,7 @@ export function App() {
     if (authReloading.current) return false;
     if (isBrowserAuthCurrent(authMarker.current)) return true;
     authReloading.current = true;
+    clearTutorDrafts();
     activeNotes.current = null;
     activeLessonScope.current = null;
     clearLessonTextRetry();
@@ -2033,6 +2046,24 @@ export function App() {
   const [wordResult, setWordResult] = useState<TrainerResult | null>(null);
   const [wordGameResult, setWordGameResult] = useState<TrainerResult | null>(null);
   const [aiTutorSessionId, setAiTutorSessionId] = useState("");
+  const tutorOwner = notesOwner(session);
+  const tutorActorRef = useRef(tutorOwner);
+  const tutorLanguage = session?.user?.learning_language || "";
+  const tutorContext = useRef({ id: aiTutorSessionId, language: tutorLanguage });
+  useLayoutEffect(() => {
+    tutorContext.current = { id: aiTutorSessionId, language: tutorLanguage };
+  }, [aiTutorSessionId, tutorLanguage]);
+  useLayoutEffect(() => {
+    const previous = tutorActorRef.current;
+    tutorActorRef.current = tutorOwner;
+    if (previous && previous !== tutorOwner) {
+      clearTutorDrafts();
+      setAiTutorSessionId("");
+      setAiTutorStep(null);
+      setAiTutorFeedback(null);
+      setAiTutorFeedbackStage("");
+    }
+  }, [tutorOwner]);
   const [aiTutorStep, setAiTutorStep] = useState<AiTutorStep | null>(null);
   updateSafeRef.current = !busy && !draft.trim() && !voiceFile && !imageFile
     && !activeLessonTaskId && !aiTutorStep;
@@ -2615,6 +2646,14 @@ export function App() {
     setView("lesson");
   };
 
+  const captureTutorActor = (boundSessionId?: string) => {
+    const actor = tutorActorRef.current;
+    const marker = authMarker.current;
+    const language = tutorContext.current.language;
+    return () => checkBrowserAuth() && actor === tutorActorRef.current && marker === authMarker.current &&
+      language === tutorContext.current.language && (!boundSessionId || boundSessionId === tutorContext.current.id);
+  };
+
   const startTutor = async () => {
     if (pendingActionsRef.current.has("tutor")) return;
     if (!user.premium) {
@@ -2642,6 +2681,8 @@ export function App() {
     } catch {
       // The timer must not prevent a lesson from starting when storage is unavailable.
     }
+    const stillCurrent = captureTutorActor();
+    if (!stillCurrent()) return;
     const payload = await runAction("tutor", async () => {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 180000);
@@ -2655,8 +2696,8 @@ export function App() {
       } finally {
         window.clearTimeout(timeout);
       }
-    }, copy("tutor_ready", "Tutor lesson is ready."));
-    if (!payload) return;
+    }, copy("tutor_ready", "Tutor lesson is ready."), stillCurrent);
+    if (!payload || !stillCurrent()) return;
     const response = payload as AiTutorResponse;
     const step = response.next_step || null;
     const sessionID = String(response.session?.id || response.session?.ID || "");
@@ -2711,12 +2752,15 @@ export function App() {
     const cleanLessonId = cleanAppText(lessonId).trim();
     if (!cleanLessonId) return false;
     setTutorLoadError("");
+    const stillCurrent = captureTutorActor();
+    if (!stillCurrent()) return false;
     const payload = await runAction(
       "tutor",
       () => api<AiTutorResponse>("/api/ai-tutor/restart", { method: "POST", body: { lesson_id: cleanLessonId } }),
       copy("tutor_ready", "Tutor lesson is ready."),
+      stillCurrent,
     );
-    if (!payload) return false;
+    if (!payload || !stillCurrent()) return false;
     const response = payload as AiTutorResponse;
     const step = response.next_step || null;
     const sessionID = String(response.session?.id || response.session?.ID || "");
@@ -2755,12 +2799,15 @@ export function App() {
       return;
     }
     if (!aiTutorSessionId) return;
+    const stillCurrent = captureTutorActor(aiTutorSessionId);
+    if (!stillCurrent()) return;
     const payload = await runAction(
       "tutor",
       () => api<AiTutorResponse>("/api/ai-tutor/answer", { method: "POST", body: { session_id: aiTutorSessionId, stage, text, choice } }),
       copy("tutor_answer_saved", "Answer saved"),
+      stillCurrent,
     );
-    if (!payload) return;
+    if (!payload || !stillCurrent()) return;
     const response = payload as AiTutorResponse;
     const sessionID = String(response.session?.id || response.session?.ID || aiTutorSessionId);
     if (sessionID) setAiTutorSessionId(sessionID);
@@ -2785,6 +2832,8 @@ export function App() {
       return false;
     }
     if (!aiTutorSessionId || !input.stage) return false;
+    const stillCurrent = captureTutorActor(aiTutorSessionId);
+    if (!stillCurrent()) return false;
     const payload = await runAction(
       "tutor-word-report",
       () => api<AiTutorResponse>("/api/ai-tutor/word-report", {
@@ -2798,8 +2847,9 @@ export function App() {
         },
       }),
       copy("ai_tutor_word_report_sent", "Report sent."),
+      stillCurrent,
     );
-    if (!payload) return false;
+    if (!payload || !stillCurrent()) return false;
     const response = payload as AiTutorResponse;
     const sessionID = String(response.session?.id || response.session?.ID || aiTutorSessionId);
     if (sessionID) setAiTutorSessionId(sessionID);
@@ -2837,7 +2887,16 @@ export function App() {
     return true;
   };
 
+  const blockExhaustedVoice = (file: File | null) => {
+    if (!file || knownVoiceQuota(user)?.remaining !== 0) return false;
+    setStatus({ kind: "error", text: copy("voice_exhausted_draft", languageCode(user.interface_language) === "ru"
+      ? "Голосовые отправки недоступны. Удалите запись, чтобы отправить текст."
+      : "Voice submissions are unavailable. Remove the recording to send text.") });
+    return true;
+  };
+
   const submitLearningAnswer = async (mode: "lesson" | "practice") => {
+    if (blockExhaustedVoice(voiceFile)) return;
     const text = (mode === "lesson" ? savedLessonDraft : draft).trim();
     if (!text && !voiceFile && !(mode === "practice" && imageFile)) {
       setStatus({ kind: "error", text: copy("add_input_first", "Add text, voice, or a practice photo first.") });
@@ -3012,6 +3071,7 @@ export function App() {
   };
 
   const submitShadowing = async () => {
+    if (blockExhaustedVoice(voiceFile)) return;
     if (!requirePremiumFeature("premium_audio_required", "Listening is available with Premium.")) return;
     const text = draft.trim();
     const submittedTarget = cleanAppText(shadowingTarget);
@@ -3060,6 +3120,7 @@ export function App() {
   };
 
   const submitPronunciation = async (target: string) => {
+    if (blockExhaustedVoice(voiceFile)) return null;
     if (!requirePremiumFeature("premium_pronunciation_required", "Pronunciation practice is available with Premium.")) return null;
     const cleanTarget = cleanAppText(target).trim();
     if (!cleanTarget) {
@@ -3354,6 +3415,8 @@ export function App() {
   const submitTool = async () => {
     const text = draft.trim();
     const submittedToolImageFile = toolMode === "image" ? toolImageFile : null;
+    const submittedToolVoiceFile = toolMode === "voice" ? toolVoiceFile : null;
+    if (blockExhaustedVoice(submittedToolVoiceFile)) return;
     if (toolMode === "translator" && !text) {
       setStatus({ kind: "error", text: copy("paste_text_translate", "Paste text to translate") });
       return;
@@ -3370,7 +3433,7 @@ export function App() {
     form.append("source_language", toolSourceLanguage || "auto");
     form.append("target_language", toolTargetLanguage || user.interface_language || "ru");
     if (text) form.append("text", text);
-    if (toolVoiceFile) form.append("voice", toolVoiceFile, toolVoiceFile.name || "tool-voice.webm");
+    if (submittedToolVoiceFile) form.append("voice", submittedToolVoiceFile, submittedToolVoiceFile.name || "tool-voice.webm");
     if (toolImageFile) form.append("image", toolImageFile, toolImageFile.name || "tool-image.jpg");
     const endpoint = toolMode === "voice" ? "/api/tools/voice-text" : toolMode === "image" ? "/api/tools/image-translate" : "/api/tools/translator";
     const payload = await runAction(`tools-${toolMode}`, () => apiForm<ApiRecord>(endpoint, form), copy("tool_result_ready", "Tool result is ready."));
@@ -3391,7 +3454,7 @@ export function App() {
           return [{ type: "image", url, name: submittedToolImageFile.name || "tool-image.jpg" }];
         })()
       : undefined;
-    const toolInput = text || (toolVoiceFile ? copy("voice_message", "Voice message") : submittedToolImageFile ? copy("image_message", "Image message") : "");
+    const toolInput = text || (submittedToolVoiceFile ? copy("voice_message", "Voice message") : submittedToolImageFile ? copy("image_message", "Image message") : "");
     setMessages((current) => [
       panelMessage(formatLearningRecord(record, copy, result.result || result.translation || result.source_text || copy("done", "Done.")), "success", copy("tools", "Tools"), record, `tools:${toolMode}`),
       ...(toolInput ? [userMessage(toolInput, copy("you", "You"), `tools:${toolMode}`, imageAttachments)] : []),
@@ -3588,6 +3651,7 @@ export function App() {
     activeNotes.current = null;
     activeLessonScope.current = null;
     clearLessonTextRetry();
+    clearTutorDrafts();
     commitSession((current) => closeSession(current, generation));
     setBusy("logout");
     try {
@@ -3728,6 +3792,7 @@ export function App() {
       return <LoadingScreen theme={theme} />;
     }
     return <AuthStandaloneView session={session} theme={theme} setTheme={setTheme} onAuthenticated={(data) => {
+        clearTutorDrafts();
         authMarker.current = publishBrowserAuthChange();
         setSession(data);
       }} />;
@@ -3761,6 +3826,8 @@ export function App() {
     setImageFile,
     setView: activateView,
     aiTutorStep,
+    aiTutorSessionId,
+    tutorDraftAuthMarker: authMarker.current,
     aiTutorFeedback,
     aiTutorFeedbackStage,
     tutorReview,
@@ -5595,6 +5662,8 @@ type ViewRendererProps = {
   setImageFile: (file: File | null) => void;
   setView: (view: ViewId) => void;
   aiTutorStep: AiTutorStep | null;
+  aiTutorSessionId?: string;
+  tutorDraftAuthMarker?: string;
   aiTutorFeedback: AiTutorFeedbackState | null;
   aiTutorFeedbackStage: string;
   tutorReview: { error?: string; choice?: string };
@@ -5833,7 +5902,7 @@ const tutorLessonPhases = [
   { start: "production", ru: "Применение и итог", en: "Apply and review" },
 ];
 
-function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorFeedback, aiTutorFeedbackStage, tutorReview, submitAiTutorStep, reportAiTutorWord, tutorLoadError, startTutor, restartTutorLesson, busy, copy, savePhrase, isPhraseSaved, setView, loadMistakes }: Pick<ViewRendererProps, "user" | "session" | "aiTutorStep" | "aiTutorFeedback" | "aiTutorFeedbackStage" | "tutorReview" | "submitAiTutorStep" | "reportAiTutorWord" | "tutorLoadError" | "startTutor" | "restartTutorLesson" | "busy" | "copy" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & { fixtureMode?: boolean }) {
+function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorSessionId, tutorDraftAuthMarker, aiTutorFeedback, aiTutorFeedbackStage, tutorReview, submitAiTutorStep, reportAiTutorWord, tutorLoadError, startTutor, restartTutorLesson, busy, copy, savePhrase, isPhraseSaved, setView, loadMistakes }: Pick<ViewRendererProps, "user" | "session" | "aiTutorStep" | "aiTutorSessionId" | "tutorDraftAuthMarker" | "aiTutorFeedback" | "aiTutorFeedbackStage" | "tutorReview" | "submitAiTutorStep" | "reportAiTutorWord" | "tutorLoadError" | "startTutor" | "restartTutorLesson" | "busy" | "copy" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & { fixtureMode?: boolean }) {
   const tutorPlatform = usePlatform();
   const russian = languageCode(user.interface_language) === "ru";
   const lessonLabel = (ru: string, en: string) => russian ? ru : en;
@@ -5873,7 +5942,14 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorFee
   const [stageHistory, setStageHistory] = useState<Record<string, { text?: string; choice?: string; feedback?: { ok?: boolean; message?: string } }>>({});
   const accountKey = asText(session.account?.login || user.telegram_account?.id || user.created_at || "guest", "guest");
   const completedLessonsKey = `poliglot-tutor-completed-v3:${accountKey}`;
-  const tutorDraftKey = !fixtureMode && aiTutorStep ? `poliglot-tutor-draft:${accountKey}:${aiTutorStep.lesson?.title || ""}:${aiTutorStep.lesson?.story?.text_target || ""}:${aiTutorStep.stage}` : "";
+  const draftOwner = notesOwner(session);
+  const tutorDraftSession = !fixtureMode && draftOwner && aiTutorSessionId
+    ? JSON.stringify([draftOwner, tutorDraftAuthMarker || "", aiTutorSessionId, user.learning_language || ""])
+    : "";
+  const tutorDraftKey = tutorDraftSession && aiTutorStep?.stage
+    ? `${tutorDraftPrefix}${tutorDraftSession}:${aiTutorStep.stage}`
+    : "";
+  useLayoutEffect(() => setStageHistory({}), [tutorDraftSession]);
   const tutorWaitKey = `poliglot-ai-tutor-wait:${user.telegram_account?.id || user.created_at || "guest"}`;
   const localWaitStartedRef = useRef(Date.now());
   const [tutorElapsedSeconds, setTutorElapsedSeconds] = useState(() => {
@@ -5908,7 +5984,7 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorFee
     if (!aiTutorStep && !busy && !tutorLoadError) void startTutor();
   }, [tutorPremiumLocked, Boolean(aiTutorStep), Boolean(busy), tutorLoadError]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     try {
       setTutorDraft(tutorDraftKey ? window.sessionStorage.getItem(tutorDraftKey) || "" : "");
     } catch { setTutorDraft(""); }
@@ -6028,7 +6104,7 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorFee
         return { ...prev, [stage]: { ...prev[stage], feedback: { ok: incoming.ok, message: incoming.message } } };
       });
     }
-  }, [isPreviewing, aiTutorFeedback?.message, aiTutorFeedback?.ok, aiTutorFeedbackStage]);
+  }, [isPreviewing, aiTutorFeedback?.message, aiTutorFeedback?.ok, aiTutorFeedbackStage, tutorDraftSession]);
   const parsedFeedback = useMemo(() => parseAITutorFeedbackJSON(aiTutorFeedback?.json), [aiTutorFeedback?.json]);
   const phraseCandidates = useMemo(() => aiTutorPhraseCandidates(parsedFeedback, savePhrase, user.learning_language || ""), [parsedFeedback, savePhrase, user.learning_language]);
   const mistakeCandidates = useMemo(() => aiTutorMistakeCandidates(parsedFeedback, savePhrase, user.learning_language || ""), [parsedFeedback, savePhrase, user.learning_language]);
@@ -9465,7 +9541,7 @@ function ToolsView({ draft, setDraft, busy, copy, session, user, toolMode, setTo
   const toolsBusy = Boolean(busy?.startsWith("tools-"));
   const toolSubmitDisabled = toolsBusy
     || (toolMode === "translator" && !toolText)
-    || (toolMode === "voice" && !toolVoiceFile)
+    || (toolMode === "voice" && (!toolVoiceFile || knownVoiceQuota(user)?.remaining === 0))
     || (toolMode === "image" && !toolImageFile);
   const handleToolsPaste = useCallback((event: ClipboardEvent<HTMLDivElement>) => {
     if (toolMode !== "image" || event.defaultPrevented) return;
@@ -9612,22 +9688,13 @@ function LessonVoiceRetry({ phrase, user, copy, voiceFile, setVoiceFile, check, 
   const russian = languageCode(user.interface_language) === "ru";
   const [report, setReport] = useState<PronunciationAssessment | null>(null);
   const [failed, setFailed] = useState(false);
-  const [preview, setPreview] = useState("");
   const pending = useRef(false);
-  useEffect(() => {
-    setFailed(false);
-    if (!voiceFile) { setPreview(""); return; }
-    const url = URL.createObjectURL(voiceFile);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [voiceFile]);
+  useEffect(() => setFailed(false), [voiceFile]);
   return (
     <details className="lesson-voice-retry">
       <summary>{russian ? "Произнести исправленную фразу" : "Say the corrected phrase"}</summary>
       <FileControls voiceFile={voiceFile} imageFile={null} setVoiceFile={setVoiceFile} setImageFile={() => {}} allowImage={false} user={user} copy={copy} />
-      {preview && <audio controls src={preview} aria-label={russian ? "Прослушать запись" : "Play your recording"} />}
-      {voiceFile && <Button type="button" variant="outline" disabled={busy} onClick={() => setVoiceFile(null)}>{copy("cancel", "Cancel")}</Button>}
-      <Button type="button" disabled={busy || !voiceFile} onClick={async () => {
+      <Button type="button" disabled={busy || !voiceFile || knownVoiceQuota(user)?.remaining === 0} onClick={async () => {
         if (pending.current) return;
         pending.current = true;
         setReport(null);
@@ -9651,95 +9718,143 @@ function LessonVoiceRetry({ phrase, user, copy, voiceFile, setVoiceFile, check, 
   );
 }
 
-function FileControls({ voiceFile, imageFile, setVoiceFile, setImageFile, allowImage, allowVoice = true, user, copy }: { voiceFile: File | null; imageFile: File | null; setVoiceFile: (file: File | null) => void; setImageFile: (file: File | null) => void; allowImage: boolean; allowVoice?: boolean; user: UserProfile; copy: (key: string, fallback: string) => string }) {
+function VoiceDraftPreview({ file, copy, remove }: { file: File; copy: ViewRendererProps["copy"]; remove: () => void }) {
+  const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setPreview({ file, url });
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return (
+    <div className="voice-draft-v2">
+      {preview?.file === file && <audio controls preload="metadata" src={preview.url} aria-label={copy("voice_file", "Voice file")} />}
+      <Button type="button" variant="outline" onClick={remove}>{copy("remove", "Remove")}</Button>
+    </div>
+  );
+}
+
+function knownVoiceQuota(user: UserProfile) {
   const limit = user.voice_limit;
   const used = user.voice_today;
-  const quota = typeof limit === "number" && Number.isFinite(limit) && limit >= 0 &&
+  return typeof limit === "number" && Number.isFinite(limit) && limit >= 0 &&
     typeof used === "number" && Number.isFinite(used) && used >= 0
     ? { remaining: Math.max(0, limit - used), limit }
     : null;
+}
+
+function FileControls({ voiceFile, imageFile, setVoiceFile, setImageFile, allowImage, allowVoice = true, user, copy }: { voiceFile: File | null; imageFile: File | null; setVoiceFile: (file: File | null) => void; setImageFile: (file: File | null) => void; allowImage: boolean; allowVoice?: boolean; user: UserProfile; copy: (key: string, fallback: string) => string }) {
+  const quota = knownVoiceQuota(user);
+  const quotaExhausted = quota?.remaining === 0;
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
+  const generationRef = useRef(0);
   const [recording, setRecording] = useState(false);
   const [recordError, setRecordError] = useState("");
   const mountedRef = useRef(false);
   const startingRef = useRef(false);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      const recorder = recorderRef.current;
-      if (recorder) {
-        recorder.onstop = null;
-        recorder.ondataavailable = null;
-        if (recorder.state !== "inactive") recorder.stop();
+  const disposeRecording = useCallback(() => {
+    generationRef.current += 1;
+    startingRef.current = false;
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.ondataavailable = null;
+      recorder.onerror = null;
+      if (recorder.state !== "inactive") {
+        try { recorder.stop(); } catch { /* The browser may already have stopped this recorder. */ }
       }
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      recorderRef.current = null;
-    };
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    const onBackground = () => {
+      if (document.visibilityState !== "hidden") return;
+      disposeRecording();
+      setRecording(false);
+    };
+    document.addEventListener("visibilitychange", onBackground);
+    return () => {
+      mountedRef.current = false;
+      document.removeEventListener("visibilitychange", onBackground);
+      disposeRecording();
+    };
+  }, [disposeRecording]);
+
+  useEffect(() => {
+    if (allowVoice && !quotaExhausted) return;
+    disposeRecording();
+    setRecording(false);
+  }, [allowVoice, quotaExhausted, disposeRecording]);
+
   const stopRecording = useCallback(() => {
-    recorderRef.current?.stop();
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
   }, []);
 
   const startRecording = useCallback(async () => {
-    if (startingRef.current || recorderRef.current) return;
-    if (!navigator.mediaDevices?.getUserMedia) {
+    if (!allowVoice || quotaExhausted || startingRef.current || recorderRef.current) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setRecordError(copy("mic_unavailable", "Microphone is unavailable"));
       return;
     }
     setRecordError("");
     startingRef.current = true;
+    const generation = ++generationRef.current;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (error) {
+      if (generation !== generationRef.current || !mountedRef.current) return;
       startingRef.current = false;
-      if (mountedRef.current) {
-        setRecordError(error instanceof DOMException && error.name === "NotAllowedError"
-          ? copy("mic_permission_denied", "Allow microphone access for this site in your browser settings, or upload an audio file.")
-          : copy("mic_unavailable", "Microphone is unavailable"));
-      }
+      setRecordError(error instanceof DOMException && error.name === "NotAllowedError"
+        ? copy("mic_permission_denied", "Allow microphone access for this site in your browser settings, or upload an audio file.")
+        : copy("mic_unavailable", "Microphone is unavailable"));
+      return;
+    }
+    if (!mountedRef.current || generation !== generationRef.current || document.visibilityState === "hidden") {
+      if (generation === generationRef.current) startingRef.current = false;
+      stream.getTracks().forEach((track) => track.stop());
       return;
     }
     startingRef.current = false;
-    if (!mountedRef.current) {
-      stream.getTracks().forEach((track) => track.stop());
-      return;
-    }
     streamRef.current = stream;
-    chunksRef.current = [];
+    const chunks: BlobPart[] = [];
     try {
-    const recorder = new MediaRecorder(stream);
-    recorderRef.current = recorder;
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunksRef.current.push(event.data);
-    };
-    recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-      if (blob.size > 0) {
-        const extension = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
-        setVoiceFile(new File([blob], `voice-${Date.now()}.${extension}`, { type: blob.type }));
-      } else {
-        setRecordError(copy("empty_voice_recording", "No audio was captured. Try recording again."));
-      }
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      recorderRef.current = null;
-      setRecording(false);
-    };
-    recorder.start();
-    setRecording(true);
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (generation === generationRef.current && event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        if (generation !== generationRef.current) return;
+        disposeRecording();
+        setRecording(false);
+        setRecordError(copy("mic_unavailable", "Microphone is unavailable"));
+      };
+      recorder.onstop = () => {
+        if (generation !== generationRef.current) return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size > 0) {
+          const extension = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : blob.type.includes("wav") ? "wav" : "webm";
+          setVoiceFile(new File([blob], `voice-${Date.now()}.${extension}`, { type: blob.type }));
+        } else {
+          setRecordError(copy("empty_voice_recording", "No audio was captured. Try recording again."));
+        }
+        disposeRecording();
+        setRecording(false);
+      };
+      recorder.start();
+      setRecording(true);
     } catch {
-      stream.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      recorderRef.current = null;
+      disposeRecording();
+      setRecording(false);
       setRecordError(copy("mic_unavailable", "Microphone is unavailable"));
     }
-  }, [copy, setVoiceFile]);
+  }, [allowVoice, quotaExhausted, copy, disposeRecording, setVoiceFile]);
 
   return (
     <div className="file-controls-v2">
@@ -9750,18 +9865,25 @@ function FileControls({ voiceFile, imageFile, setVoiceFile, setImageFile, allowI
             stopLabel={copy("stop_recording", "Stop recording")}
             className={cn("record-button-v2", recording && "is-recording")}
             isListening={recording}
+            disabled={quotaExhausted}
             onToggle={() => recording ? stopRecording() : void startRecording()}
           />
-          <AudioUploadCard
+          {!quotaExhausted && <AudioUploadCard
             className="voice-upload-control-v2"
             title={copy("voice_file", "Voice file")}
             description={voiceFile ? voiceFile.name : copy("drop_or_upload_audio", "Drop or upload audio")}
             file={voiceFile}
             onFileChange={setVoiceFile}
             compact
-          />
+          />}
+          {voiceFile && !recording && <VoiceDraftPreview file={voiceFile} copy={copy} remove={() => setVoiceFile(null)} />}
           {recordError ? <small className="file-error-v2" role="status">{recordError}</small> : null}
-          {quota && <small className="voice-quota">{copy("voice_remaining_today", "Voice submissions left today")} <strong dir="ltr">{quota.remaining} / {quota.limit}</strong></small>}
+          {quota && <small className="voice-quota">
+            {copy("voice_remaining_today", "Voice submissions left today")} <strong dir="ltr">{quota.remaining} / {quota.limit}</strong>
+            {quotaExhausted && voiceFile && <span> {copy("voice_exhausted_draft", languageCode(user.interface_language) === "ru"
+              ? "Голосовые отправки недоступны. Удалите запись, чтобы отправить текст."
+              : "Voice submissions are unavailable. Remove the recording to send text.")}</span>}
+          </small>}
         </>
       ) : null}
       {allowImage ? <ImageUploadControl imageFile={imageFile} setImageFile={setImageFile} copy={copy} /> : null}

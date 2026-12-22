@@ -18,6 +18,7 @@ import ru.neriva.app.data.repo.SessionRepository
 
 class ReviewRequestsTest {
     private val requests = mutableListOf<String>()
+    private val studyCookies = mutableListOf<String?>()
     private val lessonAttempts = mutableListOf<String?>()
     private val jsonType = "application/json".toMediaType()
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -26,6 +27,9 @@ class ReviewRequestsTest {
         request.body?.writeTo(buffer)
         requests.add("${request.method} ${request.url.encodedPath} ${request.url.query ?: buffer.readUtf8()}")
         if (request.url.encodedPath == "/api/lesson/answer") lessonAttempts.add(request.header("X-Neriva-Lesson-Attempt"))
+        if (request.url.encodedPath in setOf("/api/android/lesson-events", "/api/android/travel-events", "/api/offline-reviews")) {
+            studyCookies.add(request.header("Cookie"))
+        }
         val response = when (request.url.encodedPath) {
             "/api/lesson/start" -> """{"lesson":"Task","lesson_attempt_id":"1234567890abcdef1234567890abcdef"}"""
             "/api/phrasebook/suggestion" -> """{"items":[{"id":"kept","phrase":"Ready?","note":"Mine"}]}"""
@@ -52,27 +56,30 @@ class ReviewRequestsTest {
         .addConverterFactory(wireJson.asConverterFactory(jsonType))
         .build().create(NerivaApi::class.java)
 
+    private val scoped = NerivaApiClient.createPhrasebook("https://example.invalid/", client)
+
     @Test fun catalogSendsTopicCodeWithoutTripOrDialogue() = runBlocking {
         val event = ru.neriva.app.data.repo.StudyEvent("id", "", "roleplay_selected", "one", "doctor")
-        assertEquals(true, api.sendStudyEvent(event))
+        assertEquals(true, scoped.sendStudyEvent("session=owner-fixture", event))
         assertEquals("""POST /api/android/travel-events {"id":"id","attempt_id":"","stage":"roleplay_selected","owner":"one","format":"doctor"}""", requests.single())
     }
 
     @Test fun lessonTelemetryIsSeparateFromTheLearnerAnswer() = runBlocking {
         val event = ru.neriva.app.data.repo.StudyEvent("id", "attempt", "answer_checked", "one", "text")
-        assertEquals(true, api.sendStudyEvent(event))
+        assertEquals(true, scoped.sendStudyEvent("session=owner-fixture", event))
         assertEquals("""POST /api/android/lesson-events {"id":"id","attempt_id":"attempt","stage":"answer_checked","owner":"one","format":"text"}""", requests.single())
     }
 
     @Test fun tripUsesDedicatedAndroidEndpoint() = runBlocking {
         val event = ru.neriva.app.data.repo.StudyEvent("id", "attempt", "travel_scene", "one")
-        assertEquals(true, api.sendStudyEvent(event))
+        assertEquals(true, scoped.sendStudyEvent("session=owner-fixture", event))
         assertEquals("""POST /api/android/travel-events {"id":"id","attempt_id":"attempt","stage":"travel_scene","owner":"one"}""", requests.single())
     }
 
     @Test fun offlineReviewSendsOnlyIdentifiersAndGrade() = runBlocking {
         val batch = StudyBatch("one", listOf(StudyAttempt("attempt", "digest", false)))
-        assertEquals(1, api.syncStudy(batch).accepted)
+        assertEquals(1, scoped.syncStudy("session=owner-fixture", batch).accepted)
+        assertEquals(listOf("session=owner-fixture"), studyCookies)
         assertEquals("""POST /api/offline-reviews {"owner":"one","attempts":[{"id":"attempt","card_id":"digest","remembered":false}]}""", requests.single())
     }
 

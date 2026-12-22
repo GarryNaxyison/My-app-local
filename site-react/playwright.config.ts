@@ -11,9 +11,11 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "npm run preview -- --strictPort",
+    command: process.env.NERIVA_TEST_SOURCE === "1"
+      ? "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4175 --strictPort"
+      : "npm run preview -- --strictPort",
     url: "http://127.0.0.1:4175/neriva.html",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && process.env.NERIVA_TEST_SOURCE !== "1",
     timeout: 120_000,
   },
   projects: [

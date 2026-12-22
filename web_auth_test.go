@@ -656,3 +656,78 @@ func markTestWordMastered(t *testing.T, store *sqliteStore, userID int64, wordID
 		}
 	}
 }
+
+func TestWebAuthBrokerExhaustsCodeAttempts(t *testing.T) {
+	broker := newWebAuthBroker()
+	now := time.Now().UTC()
+	request, err := broker.create(0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := telegramWebProfile{ID: 1001}
+	if _, err := broker.beginTelegram(request.Token, profile); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := broker.verifySiteCode(request.Token, "invalid-code", now); err == nil {
+			t.Fatal("accepted wrong code")
+		}
+	}
+	if _, err := broker.verifySiteCode(request.Token, request.Code, now); err == nil {
+		t.Fatal("exhausted token accepted correct code")
+	}
+	if broker.hasPending(profile.ID) {
+		t.Fatal("exhausted token remains pending")
+	}
+}
+
+func TestWebAuthBrokerAllowsCorrectCodeBeforeLimit(t *testing.T) {
+	broker := newWebAuthBroker()
+	now := time.Now().UTC()
+	request, err := broker.create(0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broker.beginTelegram(request.Token, telegramWebProfile{ID: 1001}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		if _, err := broker.verifySiteCode(request.Token, "invalid-code", now); err == nil {
+			t.Fatal("accepted wrong code")
+		}
+	}
+	if completed, err := broker.verifySiteCode(request.Token, request.Code, now); err != nil || !completed.Completed {
+		t.Fatalf("correct code before limit failed: %v", err)
+	}
+}
+
+func TestWebAuthBrokerExhaustedOldTokenPreservesNewChallenge(t *testing.T) {
+	broker := newWebAuthBroker()
+	now := time.Now().UTC()
+	profile := telegramWebProfile{ID: 1001}
+	old, err := broker.create(0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broker.beginTelegram(old.Token, profile); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := broker.create(0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broker.beginTelegram(fresh.Token, profile); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := broker.verifySiteCode(old.Token, "invalid-code", now); err == nil {
+			t.Fatal("accepted wrong code")
+		}
+	}
+	if !broker.hasPending(profile.ID) {
+		t.Fatal("old token removed current challenge")
+	}
+	if completed, err := broker.verifySiteCode(fresh.Token, fresh.Code, now); err != nil || !completed.Completed {
+		t.Fatalf("new challenge failed: %v", err)
+	}
+}

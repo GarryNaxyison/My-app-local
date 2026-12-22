@@ -36,7 +36,7 @@ class OfflineStudyTest {
 
     @Test fun travelEventsReplayInOrderWithoutRepeatingStages() = runBlocking {
         val s = store()
-        s.activate("one")
+        s.login("one")
         val start = s.update("one") { it.startTrip().startTrip().answerTravel("menu") }
         assertEquals(listOf("travel_started"), start.events.map { it.stage })
         val done = s.update("one") {
@@ -57,21 +57,21 @@ class OfflineStudyTest {
 
     @Test fun switchingAccountsDuringDeliveryKeepsTheOriginalStudyEvent() = runBlocking {
         val s = store()
-        s.activate("one")
+        s.login("one")
         val original = s.update("one") { it.startTrip() }.events.single()
         s.syncStudyEvents("one") {
             assertEquals("one", it.owner)
-            s.activate("two")
+            s.login("two")
             true
         }
         assertTrue(s.read("two").events.isEmpty())
-        s.activate("one")
+        s.login("one")
         assertEquals(original, s.read("one").events.single())
     }
 
     @Test fun catalogChoicesStaySeparateFromTripProgress() = runBlocking {
         val s = store()
-        s.activate("one")
+        s.login("one")
         val started = s.update("one") { it.startTrip() }
         val next = s.update("one") { it.chooseScene(RoleplayScene.JOB_INTERVIEW.id) }
         assertEquals(started.tripId, next.tripId)
@@ -88,7 +88,7 @@ class OfflineStudyTest {
 
     @Test fun lessonNeedsARealTaskAndMatchingFeedback() = runBlocking {
         val s = store()
-        s.activate("one")
+        s.login("one")
         val id = java.util.UUID.randomUUID().toString()
         val initial = StudyState().startTrip()
         assertEquals(initial, initial.beginLesson(id, " "))
@@ -106,41 +106,69 @@ class OfflineStudyTest {
         assertTrue(events.all { it.attemptId == id })
     }
 
+    @Test fun numericLoginAndTelegramAccountMustNotShareOfflineCards() {
+        val local = store()
+        val web = SessionData(authenticated = true, account = AccountInfo(login = "123"),
+            user = UserProfile(createdAt = "2026-11-17T00:00:00Z"))
+        val telegram = SessionData(authenticated = true,
+            user = UserProfile(telegramAccount = TelegramAccount(id = 123), createdAt = "2026-11-17T00:00:00Z"))
+        val webCookie = "poliglot_web_session=-123." + "A".repeat(43)
+        val telegramCookie = "poliglot_web_session=123." + "A".repeat(43)
+        val recreatedCookie = "poliglot_web_session=-999." + "A".repeat(43)
+        val webKey = checkNotNull(web.notesOwner(webCookie))
+        local.login(checkNotNull(web.studyOwner()), webKey, webCookie)
+        local.update(webKey) { it.copy(cards = listOf(card)).grade(true) }
+        val telegramKey = checkNotNull(telegram.notesOwner(telegramCookie))
+        local.login(checkNotNull(telegram.studyOwner()), telegramKey, telegramCookie)
+        assertTrue("A different signed-in account must not read the original deck", local.read(telegramKey).cards.isEmpty())
+        assertTrue(local.read(telegramKey).pending.isEmpty())
+        val recreatedKey = checkNotNull(web.notesOwner(recreatedCookie))
+        local.login(checkNotNull(web.studyOwner()), recreatedKey, recreatedCookie)
+        assertEquals(StudyState(), local.read(recreatedKey))
+        local.deleteProfile(webKey)
+        assertEquals(recreatedKey, local.owner)
+    }
+
     @Test fun lateDeletionOnlyRemovesTheRequestedProfilesDeck() {
         val s = store()
-        s.activate("first")
+        s.login("first")
         s.update("first") { it.copy(cards = listOf(card)) }
-        s.activate("second")
+        s.login("second")
         val second = s.update("second") { it.withTrip().grade(true) }
         s.deleteProfile("first")
         assertEquals("second", s.owner)
         assertEquals(second, s.read("second"))
-        s.activate("first")
+        s.login("first")
         assertTrue(s.read("first").cards.isEmpty())
     }
 
     private val data = mutableMapOf<String, String>()
-    private fun store() = StudyStore(data::get) { key, value ->
+    private var cookie = ""
+    private fun StudyStore.login(wire: String, cache: String = wire, newCookie: String = "fixture-$wire") {
+        cookie = newCookie
+        activate(PhrasebookActor(wire, cache, newCookie))
+    }
+    private fun store() = StudyStore(data::get, { cookie }) { key, value ->
         if (value == null) data.remove(key) else data[key] = value
     }
 
     @Test fun accountAndRouteProgressAreIsolated() {
         val s = store()
-        s.activate("first")
+        s.login("first")
         s.update("first") { it.copy(cards = listOf(card)).answerTravel("menu") }
         assertEquals(0, s.read("first").step)
         s.update("first") { it.answerTravel("reservation") }
         assertEquals(1, store().read("first").step)
-        s.activate("second")
+        s.login("second")
         assertTrue(s.read("second").cards.isEmpty())
         assertEquals(0, s.read("second").step)
         assertThrows(IllegalStateException::class.java) { s.read("first") }
-        s.activate("first")
+        s.login("first")
         s.update("first") { it.answerTravel("ticket").answerTravel("menu") }
         assertEquals(3, s.read("first").step)
-        s.clearActive(delete = true)
+        s.deleteProfile("first")
         assertNull(s.owner)
-        s.activate("first")
+        s.login("first")
         assertTrue(s.read("first").cards.isEmpty())
     }
 
@@ -152,7 +180,7 @@ class OfflineStudyTest {
 
     @Test fun bothOutcomesSurviveFailedSyncAndReplay() = runBlocking {
         val s = store()
-        s.activate("learner")
+        s.login("learner")
         s.update("learner") { it.copy(cards = listOf(card)).grade(false).grade(true) }
         val before = store().read("learner").pending
         assertEquals(listOf(false,true), before.map { it.remembered })
@@ -175,16 +203,62 @@ class OfflineStudyTest {
 
     @Test fun syncBatchesAndStopsAfterOwnerChange() = runBlocking {
         val s = store()
-        s.activate("one")
+        s.login("one")
         s.update("one") { state -> (1..101).fold(state.copy(cards=listOf(card))) { d,_ -> d.grade(true) } }
         val sizes = mutableListOf<Int>()
         s.sync("one") { sizes += it.attempts.size; it.attempts.size }
         assertEquals(listOf(100,1), sizes)
         s.update("one") { it.grade(false) }
-        s.sync("one") { s.activate("two"); 1 }
+        s.sync("one") { s.login("two"); 1 }
         assertTrue(s.read("two").pending.isEmpty())
-        s.activate("one")
+        s.login("one")
         assertEquals(1, s.read("one").pending.size)
+    }
+
+    @Test fun rawLegacyDeckAndQueueCannotBeRelabeledByTheFirstLogin() {
+        data["study_owner"] = "123"
+        data["study_v1:123"] = Json.encodeToString(StudyState(cards = listOf(card)).grade(true))
+        val s = store()
+        assertNull(s.owner)
+        s.login("123", "login:123|created:fresh")
+        assertEquals(StudyState(), s.read("login:123|created:fresh"))
+        assertNotNull(data["study_v1:123"])
+    }
+
+    @Test fun scopeSurvivesLocalRestartOnlyForTheSameCookieAndRecreatedLoginIsEmpty() {
+        val s = store()
+        s.login("learner", "login:learner|created:old", "old-cookie")
+        s.update("login:learner|created:old") { it.copy(cards = listOf(card)) }
+        assertTrue(store().read("login:learner|created:old").cards.isNotEmpty())
+        cookie = "replacement-cookie"
+        assertNull(store().owner)
+        assertThrows(IllegalStateException::class.java) { s.read("login:learner|created:old") }
+        s.login("learner", "login:learner|created:new", "replacement-cookie")
+        s.deleteProfile("login:learner|created:old")
+        assertEquals("login:learner|created:new", s.owner)
+        assertTrue(s.read("login:learner|created:new").cards.isEmpty())
+    }
+
+    @Test fun anOldReceiptCannotAdvanceAReloginEvenForTheSameOwner() = runBlocking {
+        val s = store()
+        val localKey = "login:learner|created:stable"
+        s.login("learner", localKey, "first-cookie")
+        val pending = s.update(localKey) { it.copy(cards = listOf(card)).grade(false) }.pending
+        s.sync(localKey) {
+            assertEquals("learner", it.owner) // Existing server API, never the local key.
+            s.clearActive()
+            s.login("learner", localKey, "second-cookie")
+            s.activate(PhrasebookActor("learner", "login:learner|created:old", "first-cookie"))
+            it.attempts.size
+        }
+        assertEquals(localKey, s.owner)
+        assertEquals(pending, s.read(localKey).pending)
+    }
+
+    @Test fun lateDeletionNeverMarksAReplacementSessionLoggedOut() {
+        assertFalse(ru.neriva.app.ui.replacementSession("owned-cookie", ""))
+        assertFalse(ru.neriva.app.ui.replacementSession("owned-cookie", "owned-cookie"))
+        assertTrue(ru.neriva.app.ui.replacementSession("owned-cookie", "replacement-cookie"))
     }
 
     @Test fun deckSkipsEmptyAnswersAndDuplicates() {

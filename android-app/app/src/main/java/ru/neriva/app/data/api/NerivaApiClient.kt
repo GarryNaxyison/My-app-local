@@ -2,6 +2,8 @@ package ru.neriva.app.data.api
 
 import android.content.SharedPreferences
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -15,6 +17,8 @@ import java.util.concurrent.TimeUnit
 class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
 
     private val cookies = mutableMapOf<String, MutableList<Cookie>>()
+    private val generations = MutableStateFlow(0L)
+    internal val generation = generations.asStateFlow()
 
     init {
         load()
@@ -23,8 +27,12 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
     @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         val host = url.host
-        this.cookies[host] = cookies.filter { it.persistent }.toMutableList()
-        save()
+        val next = cookies.filter { it.persistent }.toMutableList()
+        if (this.cookies[host].orEmpty() != next) {
+            this.cookies[host] = next
+            save()
+            generations.value++
+        }
     }
 
     @Synchronized
@@ -34,8 +42,10 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
 
     @Synchronized
     fun clear() {
+        val hadCookies = cookies.isNotEmpty()
         cookies.clear()
         prefs.edit().remove("cookies_json").apply()
+        if (hadCookies) generations.value++
     }
 
     @Synchronized
@@ -43,9 +53,10 @@ class PersistentCookieJar(private val prefs: SharedPreferences) : CookieJar {
         loadForRequest(url).filter { it.matches(url) }.joinToString("; ") { "${it.name}=${it.value}" }
 
     @Synchronized
-    internal fun clearMatching(url: HttpUrl, expected: String): Boolean {
+    internal fun clearMatching(url: HttpUrl, expected: String, afterClear: () -> Unit): Boolean {
         if (expected.isEmpty() || cookieHeader(url) != expected) return false
         clear()
+        afterClear()
         return true
     }
 

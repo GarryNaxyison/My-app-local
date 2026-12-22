@@ -853,6 +853,7 @@
     <string name="word_cards_fold">Cut and fold</string>
     <string name="word_cards_cut">Cut out</string>
     <string name="word_cards_saved">Word cards saved.</string>
+    <string name="word_cards_omitted">Cards too long to print: %1$d. First skipped word: %2$s.</string>
     <string name="word_cards_failed">Could not save the cards. Try again.</string>
     <string name="word_cards_fold_filename" translatable="false">NERIVA-fold-A4.pdf</string>
     <string name="word_cards_cut_filename" translatable="false">NERIVA-cut-A4.pdf</string>

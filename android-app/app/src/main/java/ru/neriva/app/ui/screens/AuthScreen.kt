@@ -172,13 +172,14 @@ fun AuthScreen(
                 Spacer(Modifier.height(12.dp))
 
                 val offlineOwner by app.study.owners.collectAsState()
-                val saved = remember(offline, offlineOwner) {
+                val cookieGeneration by app.cookieJar.generation.collectAsState()
+                val saved = remember(offline, offlineOwner, cookieGeneration) {
                     offline && offlineOwner?.let { id ->
                         runCatching { app.study.read(id).cards.isNotEmpty() }.getOrDefault(false)
                     } == true
                 }
                 if (saved) {
-                    OutlinedButton(onClick = onOffline) { Text(strings.getString(R.string.study_local)) }
+                    OutlinedButton(onClick = onOffline, enabled = !isLoading) { Text(strings.getString(R.string.study_local)) }
                 }
                 TextButton(onClick = { trial = true }) {
                     Text(strings.getString(R.string.trial_open))
@@ -291,17 +292,22 @@ fun AuthScreen(
                         scope.launch {
                             try {
                                 val change = checkNotNull(app.phrasebookAccounts.beginChange())
+                                val previous = change.previous
+                                var success = false
                                 try {
+                                    if (previous != null) app.study.clearActive(previous)
                                     if (mode == "login") {
                                         app.authRepo.login(login.trim(), password, token)
                                     } else {
                                         app.authRepo.register(login.trim(), password, passwordConfirm,
                                             referralCode = inviteCode(inviteExpanded, referral), captchaToken = token)
                                     }
+                                    app.study.clearActive()
+                                    success = true
                                 } finally {
-                                    app.phrasebookAccounts.finish(change)
+                                    app.phrasebookAccounts.finish(change, app.phrasebookCookie().takeUnless { success })
+                                    app.phrasebookAccounts.active.value?.let(app.study::activate)
                                 }
-                                app.study.clearActive()
                                 onAuthSuccess()
                             } catch (e: Exception) {
                                 error = strings.getString(when ((e as? retrofit2.HttpException)?.code()) {

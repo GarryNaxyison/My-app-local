@@ -13,6 +13,7 @@ interface VoiceInputProps {
   onStart?: () => void;
   onStop?: () => void;
   onToggle?: () => void;
+  disabled?: boolean;
 }
 
 export function VoiceInput({
@@ -21,6 +22,7 @@ export function VoiceInput({
   onStart,
   onStop,
   onToggle,
+  disabled = false,
   startLabel = "Start recording",
   stopLabel = "Stop recording",
 }: React.ComponentProps<"div"> & VoiceInputProps) {
@@ -55,6 +57,7 @@ export function VoiceInput({
   };
 
   const onClickHandler = () => {
+    if (disabled) return;
     if (onToggle) {
       onToggle();
       return;
@@ -69,6 +72,7 @@ export function VoiceInput({
         className="voice-input-shell flex cursor-pointer items-center justify-center rounded-full border p-2"
         layout
         transition={{ layout: { duration: 0.4 } }}
+        disabled={disabled}
         onClick={onClickHandler}
         aria-label={listening ? stopLabel : startLabel}
       >

@@ -21,6 +21,19 @@ internal fun writeWave(file: File, rate: Int, record: (RandomAccessFile) -> Unit
         record(output)
         val size = output.length().toInt() - 44
         require(size > 0 && size % 2 == 0)
+        // Reject digitally silent recordings before offering to upload them.
+        // Do not impose a volume threshold that would exclude a quiet speaker.
+        output.seek(44)
+        val scan = ByteArray(minOf(size, 8192))
+        var offset = 0
+        var signal = false
+        while (offset < size && !signal) {
+            val count = minOf(scan.size, size - offset)
+            output.readFully(scan, 0, count)
+            signal = (0 until count).any { scan[it] != 0.toByte() }
+            offset += count
+        }
+        require(signal) { "Recording contains no PCM signal" }
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
             .put("RIFF".toByteArray()).putInt(size + 36).put("WAVEfmt ".toByteArray())
             .putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2)

@@ -3545,6 +3545,36 @@ test("guest lesson works before login", async ({page}) => {
   await expect(lesson).toHaveCount(0);
 });
 
+test("owner overview separates untracked money from recorded zero", async ({ page }) => {
+  testSessionPayloadOverride = { ...sessionPayload, user: { ...sessionPayload.user, is_owner: true } };
+  let since = "2026-12-08T00:00:00Z";
+  await page.route("**/api/owner/overview**", route => route.fulfill({ json: {
+    accounts: 2, premium: 0, active: 0, profiles: 2, tracking_since: since,
+    retention: { d1: 0, d1_base: 0, d7: 0, d7_base: 0 },
+    days: Array.from({ length: 7 }, (_, i) => ({
+      date: `2026-12-0${i + 1}`, new: 0, events: 0, active: 0,
+      payments: i === 0 ? 1 : 0, rub_kopecks: i === 0 ? 99999 : 0,
+      stars: 0, ai_calls: 0, ai_priced: 0, ai_credits: 0,
+    })),
+  } }));
+  await page.goto("/app/?view=settings");
+  await page.getByText("Панель владельца").click();
+  const panel = page.locator(".owner-overview");
+  const rubles = panel.locator(".owner-finance > div").filter({ hasText: "ЮKassa" });
+  const stars = panel.locator(".owner-finance > div").filter({ hasText: "Telegram Stars" });
+  await expect(rubles).toContainText("Нет данных");
+  await expect(stars).toContainText("Нет данных");
+  await expect(panel).not.toContainText("999,99");
+  since = "2026-12-04T12:00:00Z";
+  await panel.getByRole("button", { name: "Обновить" }).click();
+  await expect(rubles).toContainText("0,00");
+  await expect(stars).toContainText("0 XTR");
+  await expect(panel).toContainText("Учтена только часть выбранного периода");
+  await panel.getByRole("button", { name: "Рубли" }).click();
+  await expect(panel.locator(".owner-axis")).toContainText("Пик · 0,00");
+  await expect(panel).not.toContainText("999,99");
+});
+
 test("owner overview is private and refreshes", async ({ page }, testInfo) => {
   await page.goto("/app/?view=settings");
   await expect(page.locator(".settings-grid-v2")).toBeVisible();
@@ -4806,6 +4836,7 @@ test("microphone icon stays in place when the recording button is hovered", asyn
 });
 
 test("voice recording recovers after microphone permission is denied", async ({ page }) => {
+  usePremiumSession();
   await page.addInitScript(() => {
     let calls = 0;
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
@@ -4829,6 +4860,7 @@ test("voice recording recovers after microphone permission is denied", async ({ 
 });
 
 test("voice recording releases the microphone when leaving practice", async ({ page, isMobile }) => {
+  usePremiumSession();
   await page.addInitScript(() => {
     (window as any).__stoppedTracks = 0;
     const track = { stop: () => { (window as any).__stoppedTracks += 1; } };
@@ -4842,13 +4874,124 @@ test("voice recording releases the microphone when leaving practice", async ({ p
   await page.goto("/app/?view=practice");
   await page.locator(".voice-input-shell").click();
   await expect(page.locator(".record-button-v2.is-recording")).toBeVisible();
-  await page.locator(".voice-input-shell").click();
+  await page.getByRole("button", { name: /Стоп|Stop recording/ }).press("Enter");
   await expect(page.locator(".file-error-v2")).toContainText(/Аудио не записалось|No audio was captured/);
   await page.locator(".voice-input-shell").click();
   await expect(page.locator(".record-button-v2.is-recording")).toBeVisible();
   await expect(page.locator(".file-error-v2")).toHaveCount(0);
   await page.locator(`${isMobile ? ".mobile-bottom-nav-v2" : ".learning-sidebar"} [data-view="home"]`).click();
   await expect.poll(() => page.evaluate(() => (window as any).__stoppedTracks)).toBe(2);
+});
+
+test("voice recording discards a permission reply after hiding and recovers from recorder errors", async ({ page }) => {
+  usePremiumSession();
+  await page.addInitScript(() => {
+    const fixture = { requests: 0, stops: 0, recorders: 0, resolve: () => {}, error: () => {}, hidden: false };
+    (window as any).__voiceRace = fixture;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => fixture.hidden ? "hidden" : "visible" });
+    const stream = { getTracks: () => [{ stop: () => { fixture.stops++; } }] };
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: () => ++fixture.requests === 1
+        ? new Promise(resolve => { fixture.resolve = () => resolve(stream); })
+        : Promise.resolve(stream),
+    } });
+    (window as any).MediaRecorder = class {
+      state = "inactive";
+      onerror: (() => void) | null = null;
+      constructor() { fixture.recorders++; fixture.error = () => this.onerror?.(); }
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; }
+    };
+  });
+  await page.goto("/app/?view=practice");
+  const mic = page.locator(".chat-workspace--practice .voice-input-shell");
+  await mic.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__voiceRace.requests)).toBe(1);
+  await page.evaluate(() => {
+    const fixture = (window as any).__voiceRace;
+    fixture.hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    fixture.hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    fixture.resolve();
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).__voiceRace.stops)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__voiceRace.recorders)).toBe(0);
+  await mic.click();
+  await expect(page.locator(".record-button-v2.is-recording")).toBeVisible();
+  await page.evaluate(() => (window as any).__voiceRace.error());
+  await expect(page.locator(".file-error-v2")).toContainText(/Микрофон недоступен|Microphone is unavailable/);
+  await expect(page.locator(".record-button-v2.is-recording")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__voiceRace.stops)).toBe(2);
+  await expect(page.locator(".voice-draft-v2")).toHaveCount(0);
+  await mic.click();
+  await expect(page.locator(".record-button-v2.is-recording")).toBeVisible();
+});
+
+test("practice voice draft previews locally and can be removed without losing the text", async ({ page }) => {
+  usePremiumSession();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    } });
+    (window as any).MediaRecorder = class {
+      state = "inactive";
+      mimeType = "audio/wav";
+      onstop: (() => void) | null = null;
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        const bytes = new ArrayBuffer(46);
+        const wav = new DataView(bytes);
+        const text = (offset: number, value: string) => Array.from(value).forEach((letter, i) => wav.setUint8(offset + i, letter.charCodeAt(0)));
+        text(0, "RIFF"); wav.setUint32(4, 38, true); text(8, "WAVEfmt ");
+        wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+        wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true);
+        wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+        text(36, "data"); wav.setUint32(40, 2, true); wav.setInt16(44, 350, true);
+        this.ondataavailable?.({ data: new Blob([bytes], { type: this.mimeType }) });
+        this.onstop?.();
+      }
+    };
+  });
+  let submissions = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/api\/(?:practice|lesson\/answer)(?:\/|\?|$)/.test(request.url())) submissions++;
+  });
+  await page.goto("/app/?view=practice");
+  const practice = page.locator(".chat-workspace--practice");
+  const textarea = practice.locator(".composer-textarea-shell-v2 textarea");
+  await textarea.fill("Keep this typed draft");
+  const microphone = practice.locator(".voice-input-shell");
+  await microphone.click();
+  await expect(practice.locator(".record-button-v2.is-recording")).toBeVisible();
+  await microphone.click();
+  const preview = practice.locator(".voice-draft-v2 audio");
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveAttribute("src", /^blob:/);
+  await expect(textarea).toHaveValue("Keep this typed draft");
+  await practice.locator(".voice-draft-v2 button").click();
+  await expect(preview).toHaveCount(0);
+  await expect(textarea).toHaveValue("Keep this typed draft");
+  expect(submissions).toBe(0);
+});
+
+test("practice does not request microphone access when the known voice quota is exhausted", async ({ page }) => {
+  usePremiumSession({ voice_limit: 1, voice_today: 1 });
+  await page.addInitScript(() => {
+    (window as any).__voicePermissionRequests = 0;
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => {
+        (window as any).__voicePermissionRequests++;
+        return { getTracks: () => [{ stop() {} }] };
+      },
+    } });
+  });
+  await page.goto("/app/?view=practice");
+  const mic = page.locator(".chat-workspace--practice .voice-input-shell");
+  await expect(mic).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).__voicePermissionRequests)).toBe(0);
 });
 
 test("PWA controller updates preserve an unsent practice answer", async ({ page }) => {
@@ -5050,6 +5193,39 @@ test("AI Tutor shows a language model on demand and live writing criteria", asyn
   await form.locator("textarea").fill("I wake up early. I walk to work.");
   await expect(criteria).toContainText("2/2");
   await expect(form.locator('button[type="submit"]')).toBeEnabled();
+});
+
+test("tutor next session never inherits the same story draft", async ({ page }) => {
+  usePremiumSession();
+  let id = "session-a-synthetic";
+  const story = "Synthetic story marker shared between lessons.";
+  await page.route("**/api/ai-tutor/start", route => route.fulfill({ json: {
+    session: { ID: id, CurrentStage: "retell" },
+    next_step: { stage: "retell", kind: "free_text", title: "Retell the story", lesson: {
+      title: "Same Story", story: { text_target: story },
+    } },
+  } }));
+  await page.goto("/app/?view=tutor");
+  const input = page.locator(".tutor-context-v2 textarea");
+  await input.fill("My private unfinished answer");
+  await page.reload();
+  await expect(input).toHaveValue("My private unfinished answer");
+  id = "session-b-synthetic";
+  await page.reload();
+  await expect(input).toHaveValue("");
+  const draftKeys = await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.includes("tutor-draft")));
+  expect(draftKeys.length).toBeGreaterThan(0);
+  expect(draftKeys.some(key => key.includes(story))).toBe(false);
+  await input.fill("Second private draft");
+  const restarted = page.waitForResponse(response => response.url().includes("/api/ai-tutor/start"));
+  await page.evaluate(() => {
+    const key = "neriva-auth-change-v1";
+    localStorage.setItem(key, "synthetic-new-auth-generation");
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  });
+  await restarted;
+  await expect(input).toHaveValue("");
+  expect(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.includes("tutor-draft")))).toBe(false);
 });
 
 test("tutor draft survives reload and answer carries its stage", async ({ page }) => {

@@ -11,7 +11,6 @@ import androidx.security.crypto.MasterKey
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import ru.neriva.app.data.api.NerivaApi
-import ru.neriva.app.data.api.sendStudyEvent
 import ru.neriva.app.data.api.NerivaApiClient
 import ru.neriva.app.data.api.PersistentCookieJar
 import ru.neriva.app.data.api.LessonTextRetryApi
@@ -24,18 +23,32 @@ import ru.neriva.app.data.repo.SessionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import ru.neriva.app.audio.isVoiceCacheFile
+import ru.neriva.app.data.api.sendStudyEvent
 
 class NERIVAApp : Application() {
 
     internal lateinit var study: StudyStore
         private set
 
+    private lateinit var scopedStudy: ru.neriva.app.data.api.PhrasebookApi
+
+    private fun currentStudyActor() = phrasebookAccounts.active.value?.takeIf {
+        it.cacheOwner == study.owner && it.cookie == phrasebookCookie()
+    }
+
     internal fun syncStudyEvents() {
-        val owner = study.owner ?: return
+        val actor = currentStudyActor() ?: return
         appScope.launch {
             try {
-                study.syncStudyEvents(owner) { apiClient.sendStudyEvent(it) }
+                study.syncStudyEvents(actor.cacheOwner) {
+                    if (currentStudyActor() !== actor) false
+                    else {
+                        val stored = scopedStudy.sendStudyEvent(actor.cookie, it)
+                        stored && currentStudyActor() === actor
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -46,10 +59,13 @@ class NERIVAApp : Application() {
 
     internal fun syncStudy() {
         syncStudyEvents()
-        val owner = study.owner ?: return
+        val actor = currentStudyActor() ?: return
         appScope.launch {
             try {
-                study.sync(owner) { apiClient.syncStudy(it).accepted }
+                study.sync(actor.cacheOwner) {
+                    if (currentStudyActor() !== actor) 0
+                    else scopedStudy.syncStudy(actor.cookie, it).accepted.takeIf { currentStudyActor() === actor } ?: 0
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -68,11 +84,11 @@ class NERIVAApp : Application() {
 
     internal fun phrasebookCookie() = cookieJar.cookieHeader(NOTES_URL)
 
-    internal fun clearMatchingSession(expected: String): Boolean {
-        val cleared = cookieJar.clearMatching(NOTES_URL, expected)
-        if (cleared) authRepo.clearLocalSession()
-        return cleared
-    }
+    internal fun clearMatchingSession(expected: String, afterClear: () -> Unit = {}): Boolean =
+        cookieJar.clearMatching(NOTES_URL, expected) {
+            authRepo.clearLocalSession()
+            afterClear()
+        }
     lateinit var database: NerivaDatabase
     lateinit var encryptedPrefs: EncryptedSharedPreferences
     lateinit var cookieJar: PersistentCookieJar
@@ -119,18 +135,20 @@ class NERIVAApp : Application() {
 
         study = StudyStore(
             { encryptedPrefs.getString(it, null) },
+            ::phrasebookCookie,
             { key, value ->
                 val editor = encryptedPrefs.edit()
                 if (value == null) editor.remove(key) else editor.putString(key, value)
                 editor.apply()
             },
         )
+        val scopedAccount = NerivaApiClient.createPhrasebook(API_BASE_URL, sharedHttpClient)
+        scopedStudy = scopedAccount
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = syncStudy()
             },
         )
-        val scopedAccount = NerivaApiClient.createPhrasebook(API_BASE_URL, sharedHttpClient)
         lessonTextRetryApi = NerivaApiClient.createLessonTextRetry(API_BASE_URL, sharedHttpClient)
         authRepo = AuthRepository(apiClient, encryptedPrefs, scopedAccount)
         sessionRepo = SessionRepository(apiClient)
@@ -140,6 +158,11 @@ class NERIVAApp : Application() {
             phrasebookAccounts.active,
             phrasebookAccounts.cacheBarrier,
         )
+        appScope.launch {
+            cookieJar.generation.collect {
+                phrasebookAccounts.invalidateChangedCookie(::phrasebookCookie)?.let(study::clearActive)
+            }
+        }
     }
 
     companion object {

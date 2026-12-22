@@ -111,7 +111,7 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
         val serverAttempt = serverAttemptId ?: return null
         if (actor == null || actor !== app.phrasebookAccounts.active.value ||
             languageGeneration != LanguageManager.languageGeneration.value ||
-            owner != app.study.owner || owner != actor.owner || app.phrasebookCookie() != actor.cookie
+            owner != app.study.owner || owner != actor.cacheOwner || app.phrasebookCookie() != actor.cookie
         ) return null
         return LessonTextRetryScope(
             actor, lessonId, serverAttempt,
@@ -140,10 +140,14 @@ fun LessonScreen(navController: androidx.navigation.NavHostController) {
         loading = true
         failed = false
         try {
+            val actor = app.phrasebookAccounts.active.value
             val owner = app.study.owner
+            val cookie = app.phrasebookCookie()
             val result = repo.startLesson()
             val confirmedOwner = app.study.owner
-            if (owner != null && owner != confirmedOwner) return@LaunchedEffect
+            if (actor !== app.phrasebookAccounts.active.value || cookie != app.phrasebookCookie() ||
+                owner != confirmedOwner
+            ) return@LaunchedEffect
             serverAttemptId = result.lessonAttemptId?.takeIf { id ->
                 id.length == 32 && id.all { it in '0'..'9' || it in 'a'..'f' }
             }

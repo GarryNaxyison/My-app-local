@@ -176,6 +176,17 @@ class SpeechTest {
         try { writeWave(file, 16000) {} } finally { file.delete() }
     }
 
+    @Test fun digitalSilenceCannotBecomeAnUploadableRecording() {
+        val file = File.createTempFile("speech-silent", ".wav")
+        try {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                writeWave(file, 16000) { it.write(ByteArray(3200)) }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun waveHeaderPreservesFirstAndLastSamples() {
         val file = File.createTempFile("speech-test", ".wav")
         try {

@@ -3540,7 +3540,7 @@ func (s *sqliteStore) getLearnedWords(telegramID int64) ([]learnedWordEntry, err
 }
 
 func (s *sqliteStore) getPhrasebookEntries(telegramID int64) ([]phrasebookEntry, error) {
-	rows, err := s.db.Query(`SELECT id, phrase, translation, note, source, language, created_at FROM phrasebook_entries WHERE telegram_id = ? ORDER BY created_at DESC LIMIT ?`, telegramID, phrasebookLimit)
+	rows, err := s.db.Query(`SELECT id, phrase, translation, note, source, language, created_at FROM phrasebook_entries WHERE telegram_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, telegramID, phrasebookLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -3673,7 +3673,7 @@ func (s *sqliteStore) addPhrasebookEntry(telegramID int64, entry phrasebookEntry
 	defer tx.Rollback()
 	if keepExisting {
 		count := 0
-		rows, err := tx.Query("SELECT phrase FROM phrasebook_entries WHERE telegram_id = ? ORDER BY created_at DESC LIMIT ?", telegramID, phrasebookLimit)
+		rows, err := tx.Query("SELECT phrase FROM phrasebook_entries WHERE telegram_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?", telegramID, phrasebookLimit)
 		if err != nil {
 			return nil, err
 		}

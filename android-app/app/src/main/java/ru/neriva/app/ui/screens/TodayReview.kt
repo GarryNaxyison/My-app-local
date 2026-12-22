@@ -63,7 +63,7 @@ internal fun TodayReview(
     ): TodayTextTransferScope? {
         if (verified == null || verified !== app.phrasebookAccounts.active.value ||
             generation != LanguageManager.languageGeneration.value ||
-            verified.owner != app.study.owner || verified.cookie != app.phrasebookCookie()
+            verified.cacheOwner != app.study.owner || verified.cookie != app.phrasebookCookie()
         ) return null
         return TodayTextTransferScope(
             verified, LanguageManager.getLearningLanguage(context),

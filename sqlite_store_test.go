@@ -304,3 +304,22 @@ func TestSQLiteResetLearningStatePreservesAccountAndCommercialData(t *testing.T)
 		t.Fatalf("preserved rows web=%d rewards=%d, want 1 each", webAccounts, rewards)
 	}
 }
+
+func TestSQLitePhrasebookNewestInsertionFirstWhenTimestampsTie(t *testing.T) {
+	store, err := newSQLiteStore(filepath.Join(t.TempDir(), "test.sqlite"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.db.Close() })
+	if _, err := store.getOrCreateUser(123, "tester"); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Date(2026, 1, 1, 0, 0, 0, 123000000, time.UTC)
+	if _, err := store.addPhrasebookEntry(123, phrasebookEntry{ID: "a-first", Phrase: "First", CreatedAt: stamp, Note: "Personal"}, false); err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.addPhrasebookEntry(123, phrasebookEntry{ID: "z-second", Phrase: "Second", CreatedAt: stamp}, true)
+	if err != nil || len(items) != 2 || items[0].ID != "z-second" || items[1].ID != "a-first" || items[1].Note != "Personal" {
+		t.Fatalf("equal-time insert ordering or notes changed: %#v (%v)", items, err)
+	}
+}

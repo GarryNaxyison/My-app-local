@@ -153,13 +153,19 @@ function RouteReport({ routes: r }: { routes: Routes }) {
 function Report({ data }: { data: Overview }) {
   const [metric, setMetric] = useState<Metric>("active");
   const { days, retention: r, tracking_since: since } = data;
-  const sum = (field: Exclude<keyof Day, "date">) => days.reduce((n, day) => n + day[field], 0);
+  const sum = (field: Exclude<keyof Day, "date">, covered = days) => covered.reduce((n, day) => n + day[field], 0);
+  const trackingTime = Date.parse(since);
+  const trackingDay = Number.isFinite(trackingTime) ? new Date(trackingTime).toISOString().slice(0, 10) : "";
+  const paymentKnown = (day: Day) => Boolean(trackingDay) && day.date >= trackingDay;
+  const paymentDays = days.filter(paymentKnown);
+  const partialPayments = paymentDays.length > 0 && (paymentDays.length < days.length || trackingTime > Date.parse(days[0].date));
   const priced = sum("ai_priced");
   const known = (d: Day) => {
     if (metric === "ai_credits") return d.ai_priced > 0;
-    return (metric !== "rub_kopecks" && metric !== "stars") || d.date >= since.slice(0, 10);
+    return (metric !== "rub_kopecks" && metric !== "stars") || paymentKnown(d);
   };
-  const peak = Math.max(...days.map(day => day[metric])) || 1;
+  const chartDays = days.filter(known);
+  const peak = chartDays.length ? Math.max(...chartDays.map(day => day[metric])) : 0;
   const label = (day: Day) => known(day) ? format(metric, day[metric]) : "—";
   const first = shortDate(days[0].date);
   const last = shortDate(days[days.length - 1].date);
@@ -173,12 +179,13 @@ function Report({ data }: { data: Overview }) {
       <section>
         <h3>Поступления и AI</h3>
         <dl className="owner-finance">
-          <div><dt>ЮKassa</dt><dd>{money.format(sum("rub_kopecks") / 100)}</dd></div>
-          <div><dt>Telegram Stars</dt><dd>{number.format(sum("stars"))} XTR</dd></div>
+          <div><dt>ЮKassa</dt><dd>{paymentDays.length ? money.format(sum("rub_kopecks", paymentDays) / 100) : "Нет данных"}</dd></div>
+          <div><dt>Telegram Stars</dt><dd>{paymentDays.length ? number.format(sum("stars", paymentDays)) + " XTR" : "Нет данных"}</dd></div>
           <div><dt>OpenRouter</dt><dd>{priced ? number.format(sum("ai_credits")) + " кр." : "Нет данных"}</dd></div>
         </dl>
-        <p>Платежей за период — {sum("payments")}. Суммы до комиссий и возвратов. Цена известна для {priced} из {sum("ai_calls")} ответов AI.</p>
-        <small>Учёт с {new Date(since).toLocaleString("ru-RU", { timeZone: "UTC", dateStyle: "short", timeStyle: "short" })} UTC</small>
+        <p>{paymentDays.length ? `Платежей по данным учёта — ${sum("payments", paymentDays)}. Суммы до комиссий и возвратов.` : "Нет данных о платежах за выбранный период."} Цена известна для {priced} из {sum("ai_calls")} ответов AI.</p>
+        {partialPayments && <p>Учтена только часть выбранного периода.</p>}
+        <small>{trackingDay ? `Учёт с ${new Date(trackingTime).toLocaleString("ru-RU", { timeZone: "UTC", dateStyle: "short", timeStyle: "short" })} UTC` : "Начало учёта неизвестно"}</small>
       </section>
       <section>
         <h3>Возврат к занятиям</h3>
@@ -200,11 +207,11 @@ function Report({ data }: { data: Overview }) {
     </div>
     <div className="owner-plot" role="img" aria-label={series[metric] + " за " + days.length + " дней. Значения в таблице ниже."}>
       {days.map(day => <div key={day.date} title={shortDate(day.date) + " · " + label(day)}>
-        <span style={{ height: (100 * day[metric] / peak) + "%" }} data-known={known(day)} />
+        <span style={{ height: (known(day) && peak > 0 ? 100 * day[metric] / peak : 0) + "%" }} data-known={known(day)} />
       </div>)}
     </div>
     <div className="owner-axis"><span>{first}</span>
-      <span>Пик · {days.some(known) ? format(metric, Math.max(...days.map(day => day[metric]))) : "—"}</span>
+      <span>Пик · {chartDays.length ? format(metric, peak) : "—"}</span>
       <span>{last}</span>
     </div>
     <details className="owner-breakdown">

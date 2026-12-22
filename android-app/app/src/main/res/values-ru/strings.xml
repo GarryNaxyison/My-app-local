@@ -852,6 +852,7 @@
     <string name="word_cards_fold">Разрезать и сложить</string>
     <string name="word_cards_cut">Вырезать</string>
     <string name="word_cards_saved">Карточки сохранены.</string>
+    <string name="word_cards_omitted">Не поместилось на лист: %1$d. Первое пропущенное слово: %2$s.</string>
     <string name="word_cards_failed">Не удалось сохранить карточки. Попробуйте ещё раз.</string>
     <string name="home_tutor_summary">Урок по вашей теме: чтение, практика и повторение.</string>
     <string name="home_start_lesson">Начать урок</string>
