@@ -370,6 +370,7 @@ func (s *sqliteStore) init() error {
 			updated_at TEXT NOT NULL,
 			last_login_at TEXT NOT NULL DEFAULT ''
 		)`,
+		telegramMiniAppReplaySchema,
 		`CREATE TABLE IF NOT EXISTS telegram_runtime (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			update_offset INTEGER NOT NULL DEFAULT 0

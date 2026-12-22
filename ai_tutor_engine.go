@@ -54,10 +54,12 @@ type aiTutorFeedback struct {
 }
 
 type aiTutorResult struct {
-	Session  aiTutorSessionRecord `json:"session"`
-	Lesson   aiTutorLessonRecord  `json:"lesson"`
-	NextStep aiTutorStep          `json:"next_step"`
-	Feedback aiTutorFeedback      `json:"feedback,omitempty"`
+	Session       aiTutorSessionRecord `json:"session"`
+	Lesson        aiTutorLessonRecord  `json:"lesson"`
+	NextStep      aiTutorStep          `json:"next_step"`
+	Feedback      aiTutorFeedback      `json:"feedback,omitempty"`
+	FeedbackStage string               `json:"feedback_stage,omitempty"`
+	Restored      bool                 `json:"-"`
 }
 
 type aiTutorSubmitInput struct {

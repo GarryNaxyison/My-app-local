@@ -178,6 +178,7 @@ func (api *webAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/telegram/status", api.handleAuthTelegramStatus)
 	mux.HandleFunc("/api/auth/telegram/merge", api.handleAuthTelegramMerge)
 	mux.HandleFunc("/api/auth/telegram", api.handleAuthTelegram)
+	mux.HandleFunc("/api/auth/telegram/mini-app", api.handleAuthTelegramMiniApp)
 	mux.HandleFunc("/api/auth/profile", api.handleAuthProfile)
 	mux.HandleFunc("/api/auth/password", api.handleAuthPassword)
 	mux.HandleFunc("/api/auth/logout", api.handleAuthLogout)
@@ -1595,12 +1596,17 @@ func (api *webAPI) handleAITutorStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (api *webAPI) handleAITutorSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if !allowMethod(w, r, http.MethodGet, http.MethodPost) {
 		return
 	}
-	user, err := api.currentUser(w, r)
+	user, err := readTutorResumeUser(api, r)
 	if err != nil {
-		api.writeCurrentUserError(w, err)
+		if errors.Is(err, errWebAuthRequired) {
+			api.writeCurrentUserError(w, err)
+		} else {
+			writeAPIErrorCode(w, http.StatusServiceUnavailable, "tutor_session_busy", "AI Tutor session is temporarily unavailable")
+		}
 		return
 	}
 	if !api.requireAITutorPremium(w, user) {
@@ -1616,9 +1622,19 @@ func (api *webAPI) handleAITutorSession(w http.ResponseWriter, r *http.Request) 
 		}
 		sessionID = strings.TrimSpace(req.SessionID)
 	}
-	result, err := api.loadAITutorSessionResult(user, sessionID)
+	store, ok := api.bot.store.(*sqliteStore)
+	if !ok {
+		writeAPIErrorCode(w, http.StatusServiceUnavailable, "tutor_session_busy", "AI Tutor session is temporarily unavailable")
+		return
+	}
+	discover := r.Method == http.MethodGet && r.URL.RawQuery == "" && !r.URL.ForceQuery
+	result, err := store.resumeTutorSession(r.Context(), user, sessionID, discover)
+	if errors.Is(err, errTutorResumeUnavailable) {
+		writeAPIErrorCode(w, http.StatusNotFound, "tutor_session_unavailable", "AI Tutor session not found")
+		return
+	}
 	if err != nil {
-		writeAPIError(w, http.StatusNotFound, err.Error())
+		writeAPIErrorCode(w, http.StatusServiceUnavailable, "tutor_session_busy", "AI Tutor session is temporarily unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, api.aiTutorDTO(result, user))
@@ -2032,10 +2048,10 @@ func (api *webAPI) loadAITutorSessionResult(user userState, sessionID string) (a
 
 func (api *webAPI) aiTutorDTO(result aiTutorResult, user userState) map[string]any {
 	rewardXP := 0
-	if result.Session.Status == aiTutorSessionComplete || result.NextStep.Stage == aiTutorStageComplete {
+	if !result.Restored && (result.Session.Status == aiTutorSessionComplete || result.NextStep.Stage == aiTutorStageComplete) {
 		rewardXP = aiTutorCompletionXP
 	}
-	if api != nil && api.bot != nil && api.bot.store != nil && user.TelegramID != 0 {
+	if !result.Restored && api != nil && api.bot != nil && api.bot.store != nil && user.TelegramID != 0 {
 		if refreshed, err := api.bot.store.getOrCreateUser(user.TelegramID, user.FirstName); err == nil {
 			user = refreshed
 		}
@@ -2048,6 +2064,13 @@ func (api *webAPI) aiTutorDTO(result aiTutorResult, user userState) map[string]a
 		"next_step":     result.NextStep,
 		"feedback":      result.Feedback,
 		"user":          api.userDTO(user),
+	}
+	if result.Restored {
+		payload["feedback"] = nil
+		if result.FeedbackStage != "" {
+			payload["feedback"] = result.Feedback
+			payload["feedback_stage"] = result.FeedbackStage
+		}
 	}
 	if rewardXP > 0 {
 		payload["xp"] = rewardXP

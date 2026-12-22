@@ -55,6 +55,7 @@ type config struct {
 	WebCookieSameSite                 string
 	WebAppURL                         string
 	WebTelegramLoginBot               string
+	TelegramMiniAppEnabled            bool
 	WebPaymentReturnURL               string
 	WebTurnstileSiteKey               string
 	WebTurnstileSecretKey             string
@@ -115,6 +116,7 @@ func configFromEnv() (config, error) {
 		WebCookieSameSite:                 strings.ToLower(envOrDefault("WEB_COOKIE_SAMESITE", "lax")),
 		WebAppURL:                         envOrDefault("WEB_APP_URL", "https://neriva.ru/app"),
 		WebTelegramLoginBot:               strings.TrimPrefix(envOrDefault("WEB_TELEGRAM_LOGIN_BOT", "NERIVAapp_bot"), "@"),
+		TelegramMiniAppEnabled:            envBoolOrDefault("NERIVA_TELEGRAM_MINI_APP_ENABLED", false),
 		WebPaymentReturnURL:               strings.TrimSpace(os.Getenv("WEB_PAYMENT_RETURN_URL")),
 		WebTurnstileSiteKey:               strings.TrimSpace(os.Getenv("WEB_TURNSTILE_SITE_KEY")),
 		WebTurnstileSecretKey:             strings.TrimSpace(os.Getenv("WEB_TURNSTILE_SECRET_KEY")),

@@ -382,6 +382,9 @@ async function mockApi(page: Page) {
     aiTutorStage = "story_intro";
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(aiTutorResponse()) });
   });
+  await page.route("**/api/ai-tutor/session", (route) => aiTutorStage === "complete"
+    ? route.fulfill({ status: 404, json: { error: { code: "tutor_session_unavailable" } } })
+    : route.fulfill({ json: { ...aiTutorResponse(), feedback: null } }));
   await page.route("**/api/ai-tutor/completed", (route) =>
     route.fulfill({
       status: 200,
@@ -3278,7 +3281,7 @@ test("AI Tutor server-driven lesson blocks old local flow and awards XP", async 
 
   await page.locator(".tutor-context-v2 .tutor-composer-v2 button").click();
   await expect(page.locator(".tutor-context-v2__head h2")).toContainText("История");
-  expect(tutorStartCalls).toBe(2);
+  expect(tutorStartCalls).toBe(1);
 
   await useInterfaceLanguage(page, "de");
   await page.goto("/app/?view=tutor");
@@ -4773,7 +4776,9 @@ test("AI Tutor failed start stops loading loop and shows retry", async ({ page }
     });
   });
 
+  await page.route("**/api/ai-tutor/session", route => route.fulfill({ status: 404, json: { error: { code: "tutor_session_unavailable" } } }));
   await page.goto("/app/?view=tutor");
+  await page.locator(".tutor-loading-panel").getByRole("button", { name: /Начать урок|Start lesson/i }).click();
   await expect(page.locator(".tutor-loading-panel")).toContainText(/No tutor lesson available|Не удалось/);
   await expect(page.locator(".tutor-loading-panel").getByRole("button", { name: /Retry|Повторить/ })).toBeVisible();
   expect(tutorStartCalls).toBe(1);
@@ -4806,12 +4811,15 @@ test("AI Tutor preparation timer survives a page refresh", async ({ page }) => {
     }
   });
 
+  await page.route("**/api/ai-tutor/session", route => route.fulfill({ status: 404, json: { error: { code: "tutor_session_unavailable" } } }));
   await page.goto("/app/?view=tutor");
+  await page.locator(".tutor-loading-panel").getByRole("button", { name: /Начать урок|Start lesson/i }).click();
   const elapsed = page.locator('.tutor-loading-panel [role="timer"]');
   await expect(elapsed).toBeVisible();
   await expect(page.locator(".tutor-loading-panel")).toContainText("Урок готовится");
   await page.waitForTimeout(1500);
   await page.reload();
+  await page.locator(".tutor-loading-panel").getByRole("button", { name: /Начать урок|Start lesson/i }).click();
   await expect(page.locator(".tutor-loading-panel [role=timer]")).toBeVisible();
   await expect(page.locator(".tutor-loading-panel [role=timer]")).not.toHaveText("Прошло: 00:00");
 });
@@ -5168,7 +5176,7 @@ test("AI Tutor introduces the lesson goal and marked learning route", async ({ p
 test("AI Tutor shows a language model on demand and live writing criteria", async ({ page }) => {
   usePremiumSession();
   await useInterfaceLanguage(page, "ru");
-  await page.route("**/api/ai-tutor/start", (route) => route.fulfill({ json: {
+  await page.route("**/api/ai-tutor/session", (route) => route.fulfill({ json: {
     session: { id: "lesson-test", current_stage: "production" },
     next_step: {
       stage: "production", kind: "free_text", instruction: "Опишите своё утро.",
@@ -5195,11 +5203,153 @@ test("AI Tutor shows a language model on demand and live writing criteria", asyn
   await expect(form.locator('button[type="submit"]')).toBeEnabled();
 });
 
+function savedTutorFixture(id = "persisted-tutor-id") {
+  return {
+    session: { ID: id, Status: "active", CurrentStage: "retell" },
+    current_stage: "retell",
+    feedback_stage: "retell",
+    feedback: { ok: false, message: "Mention the shop from the saved lesson." },
+    next_step: { stage: "retell", kind: "free_text", title: "Recall the saved lesson", lesson: {
+      title: "Saved Market Visit", theme: "Saved Market Visit", story: { text_target: "Mia visits the market." },
+    } },
+  };
+}
+
+test("tutor recovery restores the saved stage and feedback without starting or grading", async ({ page }) => {
+  usePremiumSession();
+  let discovery = 0;
+  let mutations = 0;
+  await page.route("**/api/ai-tutor/session", route => {
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).search).toBe("");
+    discovery++;
+    return route.fulfill({ json: savedTutorFixture() });
+  });
+  page.on("request", request => {
+    if (request.method() === "POST" && /\/api\/ai-tutor\/(start|answer)$/.test(request.url())) mutations++;
+  });
+  await page.goto("/app/?view=tutor");
+  await expect(page.locator(".tutor-hero")).toContainText("Saved Market Visit");
+  await expect(page.locator(".tutor-context-v2")).toContainText("Mention the shop from the saved lesson.");
+  await page.locator(".tutor-context-v2 textarea").fill("My unfinished details");
+  await page.reload();
+  await expect(page.locator(".tutor-context-v2 textarea")).toHaveValue("My unfinished details");
+  expect(discovery).toBe(2);
+  expect(mutations).toBe(0);
+});
+
+for (const result of ["missing", "completed"] as const) {
+  test(`tutor recovery ${result} stays idle until an explicit new lesson`, async ({ page }) => {
+    usePremiumSession();
+    let starts = 0;
+    page.on("request", request => { if (request.url().endsWith("/api/ai-tutor/start")) starts++; });
+    await page.route("**/api/ai-tutor/session", route => result === "missing"
+      ? route.fulfill({ status: 404, json: { error: { code: "tutor_session_unavailable", message: "No compatible active lesson" } } })
+      : route.fulfill({ json: { ...savedTutorFixture(), session: { ID: "closed-id", Status: "complete" }, next_step: { stage: "complete" }, reward_xp: 120 } }));
+    await page.goto("/app/?view=tutor");
+    await expect(page.locator(".tutor-loading-panel")).toContainText(/Нет активного урока|No active lesson/);
+    await expect(page.locator(".tutor-session-v2")).toHaveCount(0);
+    expect(starts).toBe(0);
+    await page.locator(".tutor-loading-panel").getByRole("button", { name: /Начать урок|Start lesson/i }).click();
+    await expect(page.locator(".tutor-session-v2")).toBeVisible();
+    expect(starts).toBe(1);
+  });
+}
+
+test("tutor recovery retries transport failure with GET and never creates a lesson", async ({ page }) => {
+  usePremiumSession();
+  let queries = 0;
+  let starts = 0;
+  page.on("request", request => { if (request.url().endsWith("/api/ai-tutor/start")) starts++; });
+  await page.route("**/api/ai-tutor/session", route => ++queries === 1
+    ? route.fulfill({ status: 503, json: { error: { code: "tutor_session_unavailable", message: "Try again later" } } })
+    : route.fulfill({ json: savedTutorFixture() }));
+  await page.goto("/app/?view=tutor");
+  const pending = page.locator(".tutor-loading-panel");
+  await expect(pending).toContainText(/Не удалось восстановить|Could not restore/);
+  expect(starts).toBe(0);
+  await pending.getByRole("button", { name: /Повторить|Retry/ }).click();
+  await expect(page.locator(".tutor-hero")).toContainText("Saved Market Visit");
+  expect(queries).toBe(2);
+  expect(starts).toBe(0);
+});
+
+test("tutor recovery drops the first account response after browser authentication changes", async ({ page }) => {
+  usePremiumSession();
+  let reads = 0;
+  let starts = 0;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  page.on("request", request => { if (request.url().endsWith("/api/ai-tutor/start")) starts++; });
+  await page.route("**/api/ai-tutor/session", async route => {
+    if (++reads === 1) {
+      await held;
+      const old = savedTutorFixture("previous-owner-id");
+      old.next_step.lesson.theme = "Previous owner private lesson";
+      old.feedback.message = "Previous owner private feedback";
+      await route.fulfill({ json: old }).catch(() => undefined);
+    } else {
+      await route.fulfill({ json: savedTutorFixture("current-owner-id") });
+    }
+  });
+  try {
+    await page.goto("/app/?view=tutor");
+    await expect.poll(() => reads).toBe(1);
+    const premium = testSessionPayloadOverride!;
+    testSessionPayloadOverride = { ...premium, account: { ...premium.account, login: "synthetic-second-learner" },
+      user: { ...premium.user, telegram_account: { id: 777000001, name: "Synthetic learner" } } };
+    await page.evaluate(() => {
+      const key = "neriva-auth-change-v1";
+      localStorage.setItem(key, "synthetic-new-profile");
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    await expect(page.locator(".tutor-hero")).toContainText("Saved Market Visit");
+    release();
+    await expect(page.locator(".tutor-workspace")).not.toContainText("Previous owner private");
+    expect(reads).toBe(2);
+    expect(starts).toBe(0);
+  } finally { release(); }
+});
+
+test("tutor recovery rejects unexpected authorization and route errors without using POST", async ({ page }) => {
+  usePremiumSession();
+  let status = 401;
+  let starts = 0;
+  page.on("request", request => { if (request.url().endsWith("/api/ai-tutor/start")) starts++; });
+  await page.route("**/api/ai-tutor/session", route => route.fulfill({ status, json: { error: "Synthetic unexpected response" } }));
+  for (const failure of [401, 402, 404]) {
+    status = failure;
+    await page.goto("/app/?view=tutor");
+    await expect(page.locator(".tutor-loading-panel")).toContainText(/Не удалось восстановить|Could not restore/);
+    await expect(page.locator(".tutor-loading-panel").getByRole("button", { name: /Начать урок|Start lesson/i })).toHaveCount(0);
+  }
+  expect(starts).toBe(0);
+});
+
+test("tutor recovery rejects blank stage or kind in a malformed saved lesson", async ({ page }) => {
+  usePremiumSession();
+  let column: "stage" | "kind" = "stage";
+  let starts = 0;
+  page.on("request", request => { if (request.url().endsWith("/api/ai-tutor/start")) starts++; });
+  await page.route("**/api/ai-tutor/session", route => {
+    const saved = savedTutorFixture();
+    saved.next_step[column] = "   ";
+    return route.fulfill({ json: saved });
+  });
+  for (const invalid of ["stage", "kind"] as const) {
+    column = invalid;
+    await page.goto("/app/?view=tutor");
+    await expect(page.locator(".tutor-loading-panel")).toContainText(/Не удалось восстановить|Could not restore/);
+    await expect(page.locator(".tutor-session-v2")).toHaveCount(0);
+  }
+  expect(starts).toBe(0);
+});
+
 test("tutor next session never inherits the same story draft", async ({ page }) => {
   usePremiumSession();
   let id = "session-a-synthetic";
   const story = "Synthetic story marker shared between lessons.";
-  await page.route("**/api/ai-tutor/start", route => route.fulfill({ json: {
+  await page.route("**/api/ai-tutor/session", route => route.fulfill({ json: {
     session: { ID: id, CurrentStage: "retell" },
     next_step: { stage: "retell", kind: "free_text", title: "Retell the story", lesson: {
       title: "Same Story", story: { text_target: story },
@@ -5217,7 +5367,7 @@ test("tutor next session never inherits the same story draft", async ({ page }) 
   expect(draftKeys.length).toBeGreaterThan(0);
   expect(draftKeys.some(key => key.includes(story))).toBe(false);
   await input.fill("Second private draft");
-  const restarted = page.waitForResponse(response => response.url().includes("/api/ai-tutor/start"));
+  const restarted = page.waitForResponse(response => response.url().includes("/api/ai-tutor/session"));
   await page.evaluate(() => {
     const key = "neriva-auth-change-v1";
     localStorage.setItem(key, "synthetic-new-auth-generation");
@@ -5235,9 +5385,8 @@ test("tutor draft survives reload and answer carries its stage", async ({ page }
   await page.locator(".tutor-context-v2 .tutor-composer-v2 button").last().click();
   const input = page.locator(".tutor-context-v2 textarea");
   await input.fill("My unfinished answer");
-  // The mock start resets to the introduction, so preserve the server's active step during reload.
+  // Resume the persisted server step directly, without posting the introduction again.
   await page.reload();
-  await page.locator(".tutor-context-v2 .tutor-composer-v2 button").last().click();
   await expect(page.locator(".tutor-context-v2 textarea")).toHaveValue("My unfinished answer");
   const request = page.waitForRequest((req) => req.url().includes("/api/ai-tutor/answer"));
   await page.locator(".tutor-context-v2 .tutor-composer-v2 button").last().click();

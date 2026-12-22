@@ -64,6 +64,7 @@ declare global {
   }
 }
 import { ApiError, api, apiForm, logout, ordinaryLessonAttemptId, ordinaryLessonHeaders } from "./lib/api";
+import { captureTelegramMiniAppLaunch, notifyTelegramMiniAppReady } from "./lib/telegramMiniAppLaunch";
 import {
   applyNotes, applySession, BROWSER_AUTH_CHANGE_KEY, browserAuthMarker, closeSession, isBrowserAuthCurrent,
   notesOwner, publishBrowserAuthChange, type SessionChange, type SessionScope,
@@ -292,6 +293,7 @@ type XPGainNotice = {
 
 type MistakeCategory = "grammar" | "word-order" | "vocabulary" | "politeness" | "spelling";
 type AiTutorFeedbackState = NonNullable<AiTutorResponse["feedback"]>;
+type TutorRestoreState = "checking" | "empty" | "failed";
 
 type TelegramCodeRequest = {
   token: string;
@@ -835,6 +837,11 @@ function normalizeView(value: string | null): ViewId {
 }
 
 const appLoginPath = "/app/login";
+const telegramMiniAppPath = "/api/auth/telegram/mini-app";
+// Scrub the launch before the app writes history, mounts analytics or redirects to login.
+let telegramProofOnLoad = typeof window !== "undefined" && location.pathname !== "/product-preview.html"
+  ? captureTelegramMiniAppLaunch() : null;
+type MiniAppLoginState = "hidden" | "offer" | "pending" | "failed";
 
 function isAuthStandaloneRoute() {
   const path = location.pathname.replace(/\/+$/, "").toLowerCase();
@@ -1987,6 +1994,39 @@ export function App() {
   const [initialAuthMarker] = useState(() => browserAuthMarker());
   const authMarker = useRef(initialAuthMarker);
   const authReloading = useRef(false);
+  const [telegramLaunchDetected] = useState(() => telegramProofOnLoad !== null);
+  const telegramProof = useRef(telegramProofOnLoad);
+  const telegramRequest = useRef<AbortController | null>(null);
+  const telegramMounted = useRef(false);
+  const telegramReadyNotified = useRef(false);
+  const telegramAudience = useRef({ generation, anonymous: false });
+  const [telegramMiniAppState, setTelegramMiniAppState] = useState<MiniAppLoginState>("hidden");
+  const clearTelegramLaunch = useCallback(() => {
+    telegramProof.current = null;
+    const pending = telegramRequest.current;
+    telegramRequest.current = null;
+    pending?.abort();
+  }, []);
+  useLayoutEffect(() => {
+    telegramProofOnLoad = null;
+    telegramMounted.current = true;
+    const onPageHide = () => {
+      if (!telegramProof.current && !telegramRequest.current) return;
+      clearTelegramLaunch();
+      setTelegramMiniAppState("hidden");
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      telegramMounted.current = false;
+      window.removeEventListener("pagehide", onPageHide);
+      // React's development StrictMode immediately remounts the same instance.
+      queueMicrotask(() => { if (!telegramMounted.current) clearTelegramLaunch(); });
+    };
+  }, [clearTelegramLaunch]);
+  useLayoutEffect(() => {
+    telegramAudience.current = { generation, anonymous: session?.authenticated === false && !closing };
+    if (closing || session?.authenticated) clearTelegramLaunch();
+  }, [generation, closing, session?.authenticated, clearTelegramLaunch]);
   const activeLessonScope = useRef<object | null>(null);
   const reviewLessonEpoch = useRef(0);
   const activeLessonTextRetry = useRef<ActiveLessonTextRetry | null>(null);
@@ -1999,6 +2039,7 @@ export function App() {
     if (authReloading.current) return false;
     if (isBrowserAuthCurrent(authMarker.current)) return true;
     authReloading.current = true;
+    clearTelegramLaunch();
     clearTutorDrafts();
     activeNotes.current = null;
     activeLessonScope.current = null;
@@ -2007,7 +2048,7 @@ export function App() {
     // Use a fresh page so no in-memory learner state carries over to another account.
     location.reload();
     return false;
-  }, [clearLessonTextRetry]);
+  }, [clearLessonTextRetry, clearTelegramLaunch]);
   const lessonReviewGuard = useCallback(() => {
     const marker = activeLessonScope.current;
     const epoch = reviewLessonEpoch.current;
@@ -2017,6 +2058,113 @@ export function App() {
     if (checkBrowserAuth()) commitSession((current) => applySession(current, generation, change));
   }, [checkBrowserAuth, generation]);
   const [sessionLoading, setSessionLoading] = useState(true);
+  const completeBrowserLogin = (data: SessionData) => {
+    if (!checkBrowserAuth()) return false;
+    clearTelegramLaunch();
+    clearTutorDrafts();
+    authMarker.current = publishBrowserAuthChange();
+    setSession(data);
+    return true;
+  };
+  const cancelTelegramMiniApp = () => {
+    clearTelegramLaunch();
+    setTelegramMiniAppState("hidden");
+  };
+
+  useEffect(() => {
+    if (sessionLoading || !telegramLaunchDetected || telegramReadyNotified.current) return;
+    telegramReadyNotified.current = true;
+    notifyTelegramMiniAppReady();
+  }, [sessionLoading, telegramLaunchDetected]);
+
+  useEffect(() => {
+    if (sessionLoading || !telegramProof.current) return;
+    if (!telegramAudience.current.anonymous || !checkBrowserAuth()) {
+      clearTelegramLaunch();
+      return;
+    }
+    const controller = new AbortController();
+    telegramRequest.current = controller;
+    const marker = authMarker.current;
+    const active = () => telegramMounted.current && !controller.signal.aborted && telegramRequest.current === controller &&
+      telegramAudience.current.anonymous && telegramAudience.current.generation === generation && marker === authMarker.current && checkBrowserAuth();
+    const fail = () => {
+      if (!active()) return;
+      clearTelegramLaunch();
+      setTelegramMiniAppState("failed");
+    };
+    const timeout = window.setTimeout(fail, 12000);
+    void (async () => {
+      try {
+        const response = await fetch(telegramMiniAppPath, {
+          method: "GET", mode: "same-origin", credentials: "same-origin", cache: "no-store",
+          redirect: "error", referrerPolicy: "no-referrer", signal: controller.signal,
+        });
+        if (!active()) return;
+        if (!response.ok) {
+          if (response.status === 404) clearTelegramLaunch();
+          else fail();
+          return;
+        }
+        const capability = await response.json() as { enabled?: unknown } | null;
+        if (!active()) return;
+        if (capability?.enabled === true) setTelegramMiniAppState("offer");
+        else clearTelegramLaunch();
+      } catch {
+        fail();
+      } finally {
+        window.clearTimeout(timeout);
+        if (telegramRequest.current === controller) telegramRequest.current = null;
+      }
+    })();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+      if (telegramRequest.current === controller) telegramRequest.current = null;
+    };
+  }, [sessionLoading, generation, closing, session?.authenticated, checkBrowserAuth, clearTelegramLaunch]);
+
+  const confirmTelegramMiniApp = async () => {
+    // Consume the in-memory launch synchronously, before any await or React render.
+    let initData = telegramProof.current;
+    if (telegramMiniAppState !== "offer" || !initData || telegramRequest.current ||
+        !telegramAudience.current.anonymous || !checkBrowserAuth()) return;
+    telegramProof.current = null;
+    const controller = new AbortController();
+    telegramRequest.current = controller;
+    const marker = authMarker.current;
+    const active = () => telegramMounted.current && !controller.signal.aborted && telegramRequest.current === controller &&
+      telegramAudience.current.anonymous && telegramAudience.current.generation === generation && marker === authMarker.current && checkBrowserAuth();
+    const fail = () => {
+      if (!active()) return;
+      clearTelegramLaunch();
+      setTelegramMiniAppState("failed");
+    };
+    const timeout = window.setTimeout(fail, 12000);
+    setTelegramMiniAppState("pending");
+    try {
+      const pending = fetch(telegramMiniAppPath, {
+        method: "POST", mode: "same-origin", credentials: "same-origin", cache: "no-store",
+        redirect: "error", referrerPolicy: "no-referrer", signal: controller.signal,
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ init_data: initData }),
+      });
+      initData = null;
+      const response = await pending;
+      if (!active()) return;
+      if (!response.ok) { fail(); return; }
+      const nextSession = await response.json() as SessionData | null;
+      if (!active()) return;
+      if (!nextSession?.authenticated || !notesOwner(nextSession)) { fail(); return; }
+      setTelegramMiniAppState("hidden");
+      completeBrowserLogin(nextSession);
+    } catch {
+      fail();
+    } finally {
+      initData = null;
+      window.clearTimeout(timeout);
+      if (telegramRequest.current === controller) telegramRequest.current = null;
+    }
+  };
   const [activeView, setActiveView] = useState<ViewId>(() => normalizeView(new URLSearchParams(location.search).get("view")));
   const [notFoundPath, setNotFoundPath] = useState(() => currentNotFoundPath());
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("poliglot-theme") === "dark" ? "dark" : "light"));
@@ -2048,22 +2196,32 @@ export function App() {
   const [aiTutorSessionId, setAiTutorSessionId] = useState("");
   const tutorOwner = notesOwner(session);
   const tutorActorRef = useRef(tutorOwner);
-  const tutorLanguage = session?.user?.learning_language || "";
-  const tutorContext = useRef({ id: aiTutorSessionId, language: tutorLanguage });
+  const tutorProfile = JSON.stringify([
+    session?.user?.learning_language || "", session?.user?.interface_language || "",
+    session?.user?.level || "", session?.user?.learning_focus || "",
+  ]);
+  const tutorContext = useRef({ id: aiTutorSessionId, profile: tutorProfile });
+  const tutorRestoreController = useRef<AbortController | null>(null);
+  const tutorEnteredByAction = useRef(false);
+  const [tutorRestoreState, setTutorRestoreState] = useState<TutorRestoreState | null>("checking");
+  const [tutorRestoreRetry, setTutorRestoreRetry] = useState(0);
   useLayoutEffect(() => {
-    tutorContext.current = { id: aiTutorSessionId, language: tutorLanguage };
-  }, [aiTutorSessionId, tutorLanguage]);
-  useLayoutEffect(() => {
+    const profileChanged = tutorContext.current.profile !== tutorProfile;
+    tutorContext.current = { id: aiTutorSessionId, profile: tutorProfile };
     const previous = tutorActorRef.current;
     tutorActorRef.current = tutorOwner;
-    if (previous && previous !== tutorOwner) {
-      clearTutorDrafts();
+    if (previous && (previous !== tutorOwner || profileChanged)) {
+      if (previous !== tutorOwner) clearTutorDrafts();
+      tutorRestoreController.current?.abort();
+      tutorEnteredByAction.current = false;
       setAiTutorSessionId("");
       setAiTutorStep(null);
       setAiTutorFeedback(null);
       setAiTutorFeedbackStage("");
+      setTutorReview({});
+      setTutorLoadError("");
     }
-  }, [tutorOwner]);
+  }, [aiTutorSessionId, tutorOwner, tutorProfile]);
   const [aiTutorStep, setAiTutorStep] = useState<AiTutorStep | null>(null);
   updateSafeRef.current = !busy && !draft.trim() && !voiceFile && !imageFile
     && !activeLessonTaskId && !aiTutorStep;
@@ -2649,13 +2807,71 @@ export function App() {
   const captureTutorActor = (boundSessionId?: string) => {
     const actor = tutorActorRef.current;
     const marker = authMarker.current;
-    const language = tutorContext.current.language;
+    const profile = tutorContext.current.profile;
     return () => checkBrowserAuth() && actor === tutorActorRef.current && marker === authMarker.current &&
-      language === tutorContext.current.language && (!boundSessionId || boundSessionId === tutorContext.current.id);
+      profile === tutorContext.current.profile && (!boundSessionId || boundSessionId === tutorContext.current.id);
   };
+
+  useEffect(() => {
+    if (activeView !== "tutor" || !session?.authenticated || !user.premium) return;
+    if (tutorEnteredByAction.current) {
+      tutorEnteredByAction.current = false;
+      return;
+    }
+    const controller = new AbortController();
+    tutorRestoreController.current = controller;
+    const stillCurrent = captureTutorActor();
+    const active = () => !controller.signal.aborted && tutorRestoreController.current === controller && stillCurrent();
+    const clear = () => {
+      setAiTutorSessionId("");
+      setAiTutorStep(null);
+      setAiTutorFeedback(null);
+      setAiTutorFeedbackStage("");
+      setTutorReview({});
+    };
+    clear();
+    setTutorLoadError("");
+    setTutorRestoreState("checking");
+    void (async () => {
+      try {
+        const response = await api<AiTutorResponse>("/api/ai-tutor/session", { method: "GET", cache: "no-store", signal: controller.signal });
+        if (!active()) return;
+        const step = response?.next_step;
+        const id = response?.session?.id || response?.session?.ID;
+        const savedStatus = response?.session?.status || response?.session?.Status;
+        if (step?.stage === "complete" || savedStatus === "complete") {
+          setTutorRestoreState("empty");
+          return;
+        }
+        if (typeof id !== "string" || !id.trim() || typeof step?.stage !== "string" || !step.stage.trim() ||
+            typeof step.kind !== "string" || !step.kind.trim() || (savedStatus && savedStatus !== "active")) {
+          setTutorRestoreState("failed");
+          return;
+        }
+        const savedFeedback = response.feedback && typeof response.feedback_stage === "string" && response.feedback_stage.trim()
+          ? response.feedback : null;
+        setAiTutorSessionId(id);
+        setAiTutorStep(step);
+        setAiTutorFeedback(savedFeedback);
+        setAiTutorFeedbackStage(savedFeedback ? response.feedback_stage || "" : "");
+        setTutorRestoreState(null);
+      } catch (error) {
+        if (!active()) return;
+        const absent = error instanceof ApiError && error.status === 404 &&
+          (apiErrorCode(error) === "tutor_session_unavailable" || error.message === "AI Tutor session not found");
+        setTutorRestoreState(absent ? "empty" : "failed");
+      }
+    })();
+    return () => {
+      controller.abort();
+      if (tutorRestoreController.current === controller) tutorRestoreController.current = null;
+    };
+  }, [activeView, Boolean(session?.authenticated), user.premium, tutorOwner, tutorProfile, tutorRestoreRetry]);
 
   const startTutor = async () => {
     if (pendingActionsRef.current.has("tutor")) return;
+    tutorRestoreController.current?.abort();
+    setTutorRestoreState(null);
     if (!user.premium) {
       const text = copy("tutor_premium_required", "AI Tutor is available with Premium.");
       setAiTutorSessionId("");
@@ -2729,6 +2945,7 @@ export function App() {
       ),
       ...current,
     ].slice(0, 12));
+    tutorEnteredByAction.current = activeView !== "tutor";
     setView("tutor");
   };
 
@@ -2751,6 +2968,8 @@ export function App() {
     }
     const cleanLessonId = cleanAppText(lessonId).trim();
     if (!cleanLessonId) return false;
+    tutorRestoreController.current?.abort();
+    setTutorRestoreState(null);
     setTutorLoadError("");
     const stillCurrent = captureTutorActor();
     if (!stillCurrent()) return false;
@@ -2786,6 +3005,7 @@ export function App() {
       ),
       ...current,
     ].slice(0, 12));
+    tutorEnteredByAction.current = activeView !== "tutor";
     setView("tutor");
     return true;
   };
@@ -3786,16 +4006,13 @@ export function App() {
       </main>
     );
   }
-  if (authStandalone) {
-    if (session?.authenticated && session.user) {
-      location.replace("/app");
-      return <LoadingScreen theme={theme} />;
-    }
-    return <AuthStandaloneView session={session} theme={theme} setTheme={setTheme} onAuthenticated={(data) => {
-        clearTutorDrafts();
-        authMarker.current = publishBrowserAuthChange();
-        setSession(data);
-      }} />;
+  if (authStandalone && session?.authenticated && session.user) {
+    location.replace("/app");
+    return <LoadingScreen theme={theme} />;
+  }
+  if (authStandalone || (telegramLaunchDetected && !session?.authenticated)) {
+    return <AuthStandaloneView session={session} theme={theme} setTheme={setTheme} onAuthenticated={completeBrowserLogin}
+      telegramMiniApp={telegramLaunchDetected ? { state: telegramMiniAppState, confirm: confirmTelegramMiniApp, cancel: cancelTelegramMiniApp } : undefined} />;
   }
   if (!session?.authenticated || !session.user) {
     const params = new URLSearchParams(location.search);
@@ -3834,6 +4051,8 @@ export function App() {
     submitAiTutorStep,
     reportAiTutorWord,
     tutorLoadError,
+    tutorRestoreState,
+    retryTutorRestore: () => setTutorRestoreRetry((value) => value + 1),
     startTutor,
     restartTutorLesson,
     startLesson,
@@ -4134,11 +4353,13 @@ function AuthStandaloneView({
   theme,
   setTheme,
   onAuthenticated,
+  telegramMiniApp,
 }: {
   session: SessionData | null;
   theme: Theme;
   setTheme: (theme: Theme) => void;
-  onAuthenticated: (session: SessionData) => void;
+  onAuthenticated: (session: SessionData) => boolean;
+  telegramMiniApp?: { state: MiniAppLoginState; confirm: () => Promise<void>; cancel: () => void };
 }) {
   const storedLanguage = localStorage.getItem("poliglot-auth-language") || session?.user?.interface_language || languageCode(navigator.language || "ru");
   const [language, setLanguage] = useState(storedLanguage);
@@ -4150,6 +4371,7 @@ function AuthStandaloneView({
   const [busy, setBusy] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState("");
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [miniAppConsent, setMiniAppConsent] = useState(false);
   // Callback-ref вместо useRef: SignInPage грузится лениво (React.lazy), поэтому
   // слот капчи монтируется ПОСЛЕ первого коммита AuthStandaloneView — эффект
   // капчи должен перезапуститься, когда элемент реально появится в DOM.
@@ -4238,12 +4460,12 @@ function AuthStandaloneView({
       setStatus({ kind: "error", text: copy("auth_failed", "Authentication failed") });
       return;
     }
-    onAuthenticated(nextSession);
-    location.replace("/app");
+    if (onAuthenticated(nextSession)) location.replace("/app");
   };
 
   const submitAuth = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy === "auth" || telegramMiniApp?.state === "pending") return;
     const form = new FormData(event.currentTarget);
     const login = asText(form.get("login"), "").trim();
     const password = asText(form.get("password"), "");
@@ -4265,6 +4487,8 @@ function AuthStandaloneView({
       setStatus({ kind: "error", text: copy("captcha_required", "Confirm you are not a robot.") });
       return;
     }
+    telegramMiniApp?.cancel();
+    setMiniAppConsent(false);
     setBusy("auth");
     setStatus(null);
     try {
@@ -4333,6 +4557,38 @@ function AuthStandaloneView({
     </>
   );
 
+  const inRussian = legalLanguage === "ru";
+  const telegramLoginPanel = mode === "login" && telegramMiniApp && telegramMiniApp.state !== "hidden" ? (
+    <section className="mt-4 space-y-3 rounded-2xl border p-4" aria-label={inRussian ? "Вход в мини-приложение Telegram" : "Sign in to the Telegram Mini App"}>
+      {telegramMiniApp.state === "failed" ? (
+        <p role="status">{inRussian ? "Не удалось войти через Telegram. Войдите обычным способом или откройте NERIVA заново в Telegram."
+          : "Could not sign in through Telegram. Use regular sign-in or reopen NERIVA in Telegram."}</p>
+      ) : telegramMiniApp.state === "pending" ? (
+        <p role="status">{inRussian ? "Входим через Telegram…" : "Signing in through Telegram…"}</p>
+      ) : (
+        <>
+          <p>{inRussian ? "Telegram передаст данные вашего профиля для входа в NERIVA." : "Telegram will share your profile details to sign you into NERIVA."}</p>
+          <div className="auth-privacy-v2">
+            <label className="flex min-h-11 items-start gap-2">
+              <input type="checkbox" checked={miniAppConsent} onChange={(event) => setMiniAppConsent(event.target.checked)} />
+              <span>{inRussian ? "Согласен на обработку данных для входа через Telegram." : "I agree to processing my data to sign in through Telegram."}</span>
+            </label>
+            <a href={privacyURL} target="_blank" rel="noopener noreferrer">{copy("auth_privacy_policy", "Privacy policy")}</a>
+            {" · "}<a href={consentURL} target="_blank" rel="noopener noreferrer">{copy("auth_personal_data_consent", "Personal data consent")}</a>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" className="min-h-11" disabled={!miniAppConsent || busy === "auth"} onClick={() => {
+              if (miniAppConsent && busy !== "auth") void telegramMiniApp.confirm();
+            }}>{inRussian ? "Войти через Telegram" : "Sign in through Telegram"}</Button>
+            <Button type="button" className="min-h-11" variant="outline" onClick={() => { telegramMiniApp.cancel(); setMiniAppConsent(false); }}>
+              {inRussian ? "Обычный вход" : "Regular sign-in"}
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  ) : null;
+
   return (
     <>
       <Suspense fallback={<LoadingScreen theme={theme} />}>
@@ -4343,10 +4599,10 @@ function AuthStandaloneView({
         heroImageSrc={heroImageSrc}
         testimonials={testimonials}
         status={status ? <span className={`is-${status.kind}`}>{status.text}</span> : null}
-        trial={<TrialLesson ru={language === "ru"} />}
+        trial={<>{telegramLoginPanel}<TrialLesson ru={language === "ru"} /></>}
         captchaSlot={captchaSlot}
         extraFields={extraFields}
-        submitting={busy === "auth"}
+        submitting={busy === "auth" || telegramMiniApp?.state === "pending"}
         labels={{
           login: copy("auth_username", "Login"),
           loginPlaceholder: copy("auth_username", "Login"),
@@ -4373,7 +4629,7 @@ function AuthStandaloneView({
         }}
         onSignIn={submitAuth}
         onResetPassword={() => window.open("https://t.me/NERIVAapp_bot", "_blank", "noopener,noreferrer")}
-        onCreateAccount={() => setMode("register")}
+        onCreateAccount={() => { if (telegramMiniApp?.state !== "pending") { setMiniAppConsent(false); setMode("register"); } }}
         onLoginMode={() => setMode("login")}
         />
       </Suspense>
@@ -5670,6 +5926,8 @@ type ViewRendererProps = {
   submitAiTutorStep: (stage: string, text: string, choice?: string) => Promise<void>;
   reportAiTutorWord: (input: { stage: string; proposedWord: string; proposedTranslation: string; comment: string }) => Promise<boolean>;
   tutorLoadError: string;
+  tutorRestoreState?: TutorRestoreState | null;
+  retryTutorRestore?: () => void;
   startTutor: () => Promise<void>;
   restartTutorLesson: (lessonId: string) => Promise<boolean>;
   startLesson: () => Promise<void>;
@@ -5902,7 +6160,7 @@ const tutorLessonPhases = [
   { start: "production", ru: "Применение и итог", en: "Apply and review" },
 ];
 
-function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorSessionId, tutorDraftAuthMarker, aiTutorFeedback, aiTutorFeedbackStage, tutorReview, submitAiTutorStep, reportAiTutorWord, tutorLoadError, startTutor, restartTutorLesson, busy, copy, savePhrase, isPhraseSaved, setView, loadMistakes }: Pick<ViewRendererProps, "user" | "session" | "aiTutorStep" | "aiTutorSessionId" | "tutorDraftAuthMarker" | "aiTutorFeedback" | "aiTutorFeedbackStage" | "tutorReview" | "submitAiTutorStep" | "reportAiTutorWord" | "tutorLoadError" | "startTutor" | "restartTutorLesson" | "busy" | "copy" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & { fixtureMode?: boolean }) {
+function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorSessionId, tutorDraftAuthMarker, aiTutorFeedback, aiTutorFeedbackStage, tutorReview, submitAiTutorStep, reportAiTutorWord, tutorLoadError, tutorRestoreState, retryTutorRestore, startTutor, restartTutorLesson, busy, copy, savePhrase, isPhraseSaved, setView, loadMistakes }: Pick<ViewRendererProps, "user" | "session" | "aiTutorStep" | "aiTutorSessionId" | "tutorDraftAuthMarker" | "aiTutorFeedback" | "aiTutorFeedbackStage" | "tutorReview" | "submitAiTutorStep" | "reportAiTutorWord" | "tutorLoadError" | "tutorRestoreState" | "retryTutorRestore" | "startTutor" | "restartTutorLesson" | "busy" | "copy" | "savePhrase" | "isPhraseSaved" | "setView" | "loadMistakes"> & { fixtureMode?: boolean }) {
   const tutorPlatform = usePlatform();
   const russian = languageCode(user.interface_language) === "ru";
   const lessonLabel = (ru: string, en: string) => russian ? ru : en;
@@ -5962,7 +6220,7 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorSes
   });
 
   useEffect(() => {
-    if (aiTutorStep || tutorLoadError) return;
+    if (aiTutorStep || tutorLoadError || tutorRestoreState) return;
     localWaitStartedRef.current = Date.now();
     const updateElapsed = () => {
       let startedAt = localWaitStartedRef.current;
@@ -5977,12 +6235,7 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorSes
     updateElapsed();
     const timer = window.setInterval(updateElapsed, 1000);
     return () => window.clearInterval(timer);
-  }, [aiTutorStep, tutorLoadError, tutorWaitKey]);
-
-  useEffect(() => {
-    if (tutorPremiumLocked) return;
-    if (!aiTutorStep && !busy && !tutorLoadError) void startTutor();
-  }, [tutorPremiumLocked, Boolean(aiTutorStep), Boolean(busy), tutorLoadError]);
+  }, [aiTutorStep, tutorLoadError, tutorRestoreState, tutorWaitKey]);
 
   useLayoutEffect(() => {
     try {
@@ -6377,10 +6630,10 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorSes
             <BookOpen size={17} />
             <span>{copy("tutor_completed_lessons", "Completed lessons")}</span>
           </Button>
-          <Button type="button" onClick={() => tutorPremiumLocked ? setView("premium") : void startTutor()} disabled={busy === "tutor"}>
+          {(!tutorRestoreState || tutorPremiumLocked) && <Button type="button" onClick={() => tutorPremiumLocked ? setView("premium") : void startTutor()} disabled={busy === "tutor"}>
             {busy === "tutor" ? <Spinner size="small" className="button-spinner-v2" /> : tutorPremiumLocked ? <Crown size={18} /> : <Sparkles size={18} />}
             <span>{tutorPremiumLocked ? copy("tutor_premium_cta", "Upgrade to Premium") : copy("tutor_new_lesson", "New tutor lesson")}</span>
-          </Button>
+          </Button>}
         </div>
       </section>
 
@@ -6403,8 +6656,27 @@ function TutorView({ fixtureMode = false, user, session, aiTutorStep, aiTutorSes
           </Button>
         </section>
       ) : !aiTutorStep ? (
-        <section className={cn("v2-panel tutor-loading-panel", tutorLoadError && "is-error")}>
-          {tutorLoadError ? (
+        <section className={cn("v2-panel tutor-loading-panel", (tutorLoadError || tutorRestoreState === "failed") && "is-error")}>
+          {tutorRestoreState === "checking" ? (
+            <div role="status">
+              <Spinner size="large" show />
+              <p>{lessonLabel("Ищем сохранённый урок…", "Looking for a saved lesson…")}</p>
+            </div>
+          ) : tutorRestoreState === "empty" ? (
+            <>
+              <BookOpen size={34} aria-hidden="true" />
+              <h3>{lessonLabel("Нет активного урока", "No active lesson")}</h3>
+              <p>{lessonLabel("Новый урок начнётся, когда вы будете готовы.", "Start a new lesson when you’re ready.")}</p>
+              <Button type="button" onClick={() => void startTutor()}>{lessonLabel("Начать урок", "Start lesson")}</Button>
+            </>
+          ) : tutorRestoreState === "failed" ? (
+            <>
+              <AlertCircle size={34} aria-hidden="true" />
+              <h3 role="status">{lessonLabel("Не удалось восстановить урок", "Could not restore the lesson")}</h3>
+              <p>{lessonLabel("Проверьте подключение и повторите попытку. Новый урок не начался.", "Check your connection and try again. No new lesson has started.")}</p>
+              <Button type="button" onClick={retryTutorRestore}>{copy("retry", "Retry")}</Button>
+            </>
+          ) : tutorLoadError ? (
             <>
               <AlertCircle size={34} />
               <h3>{copy("tutor_start_failed", "Could not build the lesson")}</h3>

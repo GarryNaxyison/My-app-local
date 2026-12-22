@@ -153,7 +153,8 @@ export type AiTutorResponse = {
   lesson?: AiTutorStep["lesson"];
   current_stage?: string;
   next_step?: AiTutorStep;
-  feedback?: { ok?: boolean; message?: string; json?: string };
+  feedback?: { ok?: boolean; message?: string; json?: string } | null;
+  feedback_stage?: string;
   xp?: number;
   reward_xp?: number;
   reward_title?: string;

@@ -67,6 +67,7 @@ func main() {
 	defer stop()
 
 	go runOrdinaryLessonReceiptCleanup(ctx, store)
+	go runTelegramMiniAppReplayCleanup(ctx, store)
 
 	server := newWebhookHTTPServer(cfg, bot)
 	go func() {
