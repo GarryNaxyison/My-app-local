@@ -1,0 +1,171 @@
+name: NERIVA ordinary Linux main container QA
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/ai-tutor-rebuild-fix
+    paths:
+      - '.github/workflows/neriva-main-container-qa.yml'
+      - '.github/scripts/neriva_main_container_qa.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neriva-ordinary-main-container-qa
+  cancel-in-progress: false
+
+jobs:
+  ordinary-main-container:
+    if: github.repository == 'GarryNaxyison/My-app-local' && github.ref == 'refs/heads/codex/ai-tutor-rebuild-fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOTOOLCHAIN: local
+      GOTELEMETRY: 'off'
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+    steps:
+      - name: Check out reviewed harness only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version: '1.26.2'
+          cache: false
+          check-latest: false
+      - name: Build exact mains and explicitly gated standard container proof
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          prior_sha=c7828b563ddadc78cfb529e3e204e5337db66568
+          candidate_sha=c6d079f9812cf3d660fbf786d0d84e00acd526ef
+          git merge-base --is-ancestor "$prior_sha" "$candidate_sha"
+          git merge-base --is-ancestor "$candidate_sha" HEAD
+          # Official Docker Library repo-info, linux/amd64 per-platform manifest and image ID:
+          # https://raw.githubusercontent.com/docker-library/repo-info/master/repos/python/remote/3.12-slim-bookworm.md
+          image=docker.io/library/python@sha256:139b4d7d7a59d354cc889099e972f4b3e1652b71ee03209024e74c76660d8ac7
+          image_id=sha256:979e616872f487315bfcbf0363702aec93e81d3caa74ffd134082fa0e0631c68
+          # No sudo, installation, daemon configuration, fallback to host, or changes to the unshare workflow.
+          # Reject remote Docker contexts/hosts rather than comparing namespaces across different machines.
+          case "${DOCKER_HOST:-unix:///var/run/docker.sock}" in
+            unix:///var/run/docker.sock|unix:///run/docker.sock) ;;
+            *) echo "BLOCKED: non-local Docker host"; exit 1 ;;
+          esac
+          endpoint="$(docker context inspect "$(docker context show)" --format '{{.Endpoints.docker.Host}}')"
+          case "$endpoint" in
+            unix:///var/run/docker.sock|unix:///run/docker.sock) test -S "${endpoint#unix://}" ;;
+            *) echo "BLOCKED: non-local Docker context"; exit 1 ;;
+          esac
+          docker version --format '{{.Server.Version}}'
+          docker pull --platform linux/amd64 "$image"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = 'linux/amd64'
+          outside_netns="$(readlink /proc/self/ns/net)"
+          qa="$(mktemp -d /tmp/neriva-main-container-qa.XXXXXXXX)"
+          clone="$qa/clone"
+          input="$qa/input"
+          proof="$qa/proof"
+          artifact="$RUNNER_TEMP/neriva-main-container-qa-artifact"
+          cid=""
+          mkdir "$input" "$proof" "$artifact"
+          cleanup() {
+            if [[ -n "$cid" ]]; then docker rm --force "$cid" >/dev/null || true; fi
+            rm -rf -- "$qa"
+          }
+          trap cleanup EXIT
+          git clone --local --no-hardlinks --no-checkout -- "$GITHUB_WORKSPACE" "$clone"
+          test -d "$clone/.git"
+          git -C "$clone" remote remove origin
+          # Module downloads only with verified sums; no remote repository fetch.
+          for revision in "$prior_sha" "$candidate_sha"; do
+            (cd "$clone" && git checkout --detach "$revision" && go mod download && go mod verify)
+          done
+          export GOPROXY=off GOSUMDB=off
+          build_pinned() (
+            revision="$1"; label="$2"; binary="$3"
+            cd "$clone"
+            git checkout --detach "$revision"
+            test "$(git rev-parse HEAD)" = "$revision"
+            test -z "$(git status --porcelain)"
+            go build -mod=readonly -trimpath -buildvcs=true -o "$binary" .
+            test -z "$(git status --porcelain)"
+            metadata="$(go version -m "$binary")"
+            grep -Fxq $'\tbuild\tvcs.revision='"$revision" <<< "$metadata"
+            grep -Fxq $'\tbuild\tvcs.modified=false' <<< "$metadata"
+            echo "Exact clean $label ELF revision: PASS ($revision)"
+            mkdir -p "$input/$label-fixture/web"
+            git show "$revision:web/index.html" > "$input/$label-fixture/web/index.html"
+          )
+          build_pinned "$prior_sha" prior "$input/prior-linux-amd64"
+          build_pinned "$candidate_sha" candidate "$input/neriva-linux-amd64"
+          git show 286c7df0ac997af8edaa8b2c78e921006a8ffae9:.github/scripts/neriva_main_qa.py > "$input/neriva_main_qa.py"
+          git show "$GITHUB_SHA:.github/scripts/neriva_main_container_qa.py" > "$input/neriva_main_container_qa.py"
+          test "$(sha256sum "$input/neriva_main_qa.py" | cut -d ' ' -f1)" = '085efc84e9336be4cc1a78467d5d708f27654d9893e33b64f82c88f94a08af35'
+          prior_hash="$(sha256sum "$input/prior-linux-amd64" | cut -d ' ' -f1)"
+          candidate_hash="$(sha256sum "$input/neriva-linux-amd64" | cut -d ' ' -f1)"
+          chmod 755 "$input" "$input/prior-fixture" "$input/prior-fixture/web" "$input/candidate-fixture" "$input/candidate-fixture/web"
+          chmod 555 "$input/prior-linux-amd64" "$input/neriva-linux-amd64"
+          chmod 444 "$input/"*.py "$input/"*-fixture/web/index.html
+          touch "$proof/SUMMARY.txt"
+          chmod 666 "$proof/SUMMARY.txt"
+          # Only exact review harness/ELFs/minimal tracked web shell input; no repo/secrets/host sockets.
+          cid="$(docker create --pull never --platform linux/amd64 --network none \
+            --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges:true \
+            --read-only --ipc private --shm-size 16m --pids-limit 128 --memory 1g --cpus 2 \
+            --tmpfs /fixture:rw,nosuid,nodev,noexec,size=128m,uid=65534,gid=65534,mode=0700 \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m,uid=65534,gid=65534,mode=0700 \
+            --mount type=bind,source="$input",target=/input,readonly \
+            --mount type=bind,source="$proof/SUMMARY.txt",target=/proof/SUMMARY.txt \
+            --env PYTHONDONTWRITEBYTECODE=1 "$image" \
+            /usr/local/bin/python3 /input/neriva_main_container_qa.py --outside-netns "$outside_netns" \
+            --prior-sha256 "$prior_hash" --candidate-sha256 "$candidate_hash")"
+          # Inspect actual daemon configuration before any container process starts.
+          docker inspect "$cid" | python3 -I -c '
+          import json,os,sys
+          if sys.flags.optimize: raise RuntimeError("inspection assertions disabled")
+          c=json.load(sys.stdin)[0]; h=c["HostConfig"]
+          assert c["State"]["Status"]=="created" and c["Image"]==sys.argv[3]
+          assert c["Config"]["User"]=="65534:65534"
+          assert h["NetworkMode"]=="none" and h["ReadonlyRootfs"] and not h["Privileged"]
+          assert h["CapDrop"]==["ALL"] and not h.get("CapAdd")
+          assert any(x in ("no-new-privileges","no-new-privileges:true") for x in h["SecurityOpt"])
+          assert not h.get("Devices") and not h.get("DeviceRequests") and not h.get("PortBindings") and not h.get("PublishAllPorts")
+          assert h["PidMode"] in ("","private") and h["IpcMode"]=="private"
+          binds={m["Destination"]:(os.path.realpath(m["Source"]),m["RW"]) for m in c["Mounts"] if m["Type"]=="bind"}
+          assert binds=={"/input":(os.path.realpath(sys.argv[1]),False),"/proof/SUMMARY.txt":(os.path.realpath(sys.argv[2]),True)}
+          assert all(m["Type"] in ("bind","tmpfs") for m in c["Mounts"])
+          assert set(h["Tmpfs"])=={"/fixture","/tmp"} and all({"nosuid","nodev","noexec"}.issubset(v.split(",")) for v in h["Tmpfs"].values())
+          print("Docker daemon config gate: PASS")
+          ' "$input" "$proof/SUMMARY.txt" "$image_id"
+          # No alternate executable path if this isolation gate or in-container proof fails.
+          docker start -a "$cid"
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$cid")" = 0
+          test -s "$proof/SUMMARY.txt"
+          test "$(sha256sum "$input/prior-linux-amd64" | cut -d ' ' -f1)" = "$prior_hash"
+          test "$(sha256sum "$input/neriva-linux-amd64" | cut -d ' ' -f1)" = "$candidate_hash"
+          cp "$input/neriva-linux-amd64" "$artifact/neriva-linux-amd64"
+          cp "$proof/SUMMARY.txt" "$artifact/SUMMARY.txt"
+          (cd "$artifact" && sha256sum neriva-linux-amd64 > SHA256SUMS.txt)
+          echo "Ordinary main container synthetic rehearsal PASS; no production approval implied."
+      - name: Retain exact successful ELF and sanitized summary only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: neriva-ordinary-main-container-c6d079f
+          path: |
+            ${{ runner.temp }}/neriva-main-container-qa-artifact/neriva-linux-amd64
+            ${{ runner.temp }}/neriva-main-container-qa-artifact/SHA256SUMS.txt
+            ${{ runner.temp }}/neriva-main-container-qa-artifact/SUMMARY.txt
+          retention-days: 1
+          if-no-files-found: error
