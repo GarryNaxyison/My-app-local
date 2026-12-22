@@ -64,35 +64,43 @@ jobs:
           artifact="$RUNNER_TEMP/neriva-ordinary-main-qa-artifact"
           mkdir "$fixture" "$qa/home" "$artifact"
           cleanup() {
-            if [[ -d "$prior" ]]; then git worktree remove --force "$prior"; fi
-            if [[ -d "$candidate" ]]; then git worktree remove --force "$candidate"; fi
             rm -rf -- "$qa"
           }
           trap cleanup EXIT
-          # These are exact clean source revisions, not harness-bearing HEAD or a deployed binary.
-          git worktree add --detach "$prior" "$prior_sha"
-          git worktree add --detach "$candidate" "$candidate_sha"
+          # Go 1.26.2 does not discover linked worktrees' regular .git file for
+          # VCS stamping. Use independent local clones with actual .git directories.
+          # The already checked-out job repository is the sole clone source; no fetch.
+          echo "Preparing exact local detached clones for VCS stamping"
+          git clone --local --no-hardlinks --no-checkout -- "$GITHUB_WORKSPACE" "$prior"
+          git clone --local --no-hardlinks --no-checkout -- "$GITHUB_WORKSPACE" "$candidate"
+          git -C "$prior" checkout --detach "$prior_sha"
+          git -C "$candidate" checkout --detach "$candidate_sha"
           for tree in "$prior" "$candidate"; do
+            test -d "$tree/.git" || { echo "BLOCKED: clone does not have a Git metadata directory"; exit 1; }
+            git -C "$tree" remote remove origin
             (cd "$tree" && go mod download && go mod verify)
           done
           export GOPROXY=off GOSUMDB=off
-          (
-            cd "$prior"
-            test "$(git rev-parse HEAD)" = "$prior_sha"
-            test -z "$(git status --porcelain)"
-            go build -mod=readonly -trimpath -buildvcs=true -o "$qa/prior-linux-amd64" .
+          build_pinned() (
+            tree="$1"; revision="$2"; binary="$3"; label="$4"
+            cd "$tree"
+            echo "Checking exact $label source revision and clean tree"
+            test "$(git rev-parse HEAD)" = "$revision" || { echo "BLOCKED: $label revision mismatch"; exit 1; }
+            test -z "$(git status --porcelain)" || { echo "BLOCKED: $label source tree is dirty before build"; exit 1; }
+            echo "Building ordinary $label Linux main"
+            go build -mod=readonly -trimpath -buildvcs=true -o "$binary" .
+            test -z "$(git status --porcelain)" || { echo "BLOCKED: $label source tree became dirty after build"; exit 1; }
+            metadata="$(go version -m "$binary")"
+            if ! grep -Fxq $'\tbuild\tvcs.revision='"$revision" <<< "$metadata"; then
+              echo "BLOCKED: $label ELF missing exact VCS revision stamp"; exit 1
+            fi
+            if ! grep -Fxq $'\tbuild\tvcs.modified=false' <<< "$metadata"; then
+              echo "BLOCKED: $label ELF missing clean VCS stamp"; exit 1
+            fi
+            echo "Exact $label ELF revision and clean stamp: PASS ($revision)"
           )
-          (
-            cd "$candidate"
-            test "$(git rev-parse HEAD)" = "$candidate_sha"
-            test -z "$(git status --porcelain)"
-            go build -mod=readonly -trimpath -buildvcs=true -o "$artifact/neriva-linux-amd64" .
-          )
-          for spec in "$qa/prior-linux-amd64:$prior_sha" "$artifact/neriva-linux-amd64:$candidate_sha"; do
-            binary="${spec%:*}"; revision="${spec##*:}"
-            go version -m "$binary" | grep -F "vcs.revision=$revision"
-            go version -m "$binary" | grep -F 'vcs.modified=false'
-          done
+          build_pinned "$prior" "$prior_sha" "$qa/prior-linux-amd64" prior
+          build_pinned "$candidate" "$candidate_sha" "$artifact/neriva-linux-amd64" candidate
           sha256sum "$qa/prior-linux-amd64" "$artifact/neriva-linux-amd64" > "$qa/before.sha"
           # No sudo, host firewall/network change or fallback if user namespaces are unavailable.
           # Namespace-root only enables its own loopback, then permanently drops all capabilities.
