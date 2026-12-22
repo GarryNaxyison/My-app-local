@@ -1,0 +1,126 @@
+name: NERIVA ordinary Linux main isolated QA
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/ai-tutor-rebuild-fix
+    paths:
+      - '.github/workflows/neriva-main-linux-qa.yml'
+      - '.github/scripts/neriva_main_qa.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neriva-ordinary-main-isolated-qa
+  cancel-in-progress: false
+
+jobs:
+  ordinary-main:
+    if: github.repository == 'GarryNaxyison/My-app-local' && github.ref == 'refs/heads/codex/ai-tutor-rebuild-fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOTOOLCHAIN: local
+      GOTELEMETRY: 'off'
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+    steps:
+      - name: Check out reviewed test harness
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version: '1.26.2'
+          cache: false
+          check-latest: false
+      - name: Build pinned ordinary mains and prove isolated lifecycle
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          prior_sha=c7828b563ddadc78cfb529e3e204e5337db66568
+          candidate_sha=c6d079f9812cf3d660fbf786d0d84e00acd526ef
+          git merge-base --is-ancestor "$prior_sha" "$candidate_sha"
+          git merge-base --is-ancestor "$candidate_sha" HEAD
+          host_uid="$(id -u)"
+          if [[ "$host_uid" -eq 0 ]]; then
+            echo "BLOCKED: runner is not an unprivileged host user"; exit 1
+          fi
+          outside_netns="$(readlink /proc/self/ns/net)"
+          qa="$(mktemp -d /tmp/neriva-ordinary-main-qa.XXXXXXXX)"
+          prior="$qa/prior"
+          candidate="$qa/candidate"
+          fixture="$qa/fixture"
+          artifact="$RUNNER_TEMP/neriva-ordinary-main-qa-artifact"
+          mkdir "$fixture" "$qa/home" "$artifact"
+          cleanup() {
+            if [[ -d "$prior" ]]; then git worktree remove --force "$prior"; fi
+            if [[ -d "$candidate" ]]; then git worktree remove --force "$candidate"; fi
+            rm -rf -- "$qa"
+          }
+          trap cleanup EXIT
+          # These are exact clean source revisions, not harness-bearing HEAD or a deployed binary.
+          git worktree add --detach "$prior" "$prior_sha"
+          git worktree add --detach "$candidate" "$candidate_sha"
+          for tree in "$prior" "$candidate"; do
+            (cd "$tree" && go mod download && go mod verify)
+          done
+          export GOPROXY=off GOSUMDB=off
+          (
+            cd "$prior"
+            test "$(git rev-parse HEAD)" = "$prior_sha"
+            test -z "$(git status --porcelain)"
+            go build -mod=readonly -trimpath -buildvcs=true -o "$qa/prior-linux-amd64" .
+          )
+          (
+            cd "$candidate"
+            test "$(git rev-parse HEAD)" = "$candidate_sha"
+            test -z "$(git status --porcelain)"
+            go build -mod=readonly -trimpath -buildvcs=true -o "$artifact/neriva-linux-amd64" .
+          )
+          for spec in "$qa/prior-linux-amd64:$prior_sha" "$artifact/neriva-linux-amd64:$candidate_sha"; do
+            binary="${spec%:*}"; revision="${spec##*:}"
+            go version -m "$binary" | grep -F "vcs.revision=$revision"
+            go version -m "$binary" | grep -F 'vcs.modified=false'
+          done
+          sha256sum "$qa/prior-linux-amd64" "$artifact/neriva-linux-amd64" > "$qa/before.sha"
+          # No sudo, host firewall/network change or fallback if user namespaces are unavailable.
+          # Namespace-root only enables its own loopback, then permanently drops all capabilities.
+          if ! env -i PATH=/usr/bin:/bin HOME="$qa/home" \
+              unshare --user --map-root-user --net --fork \
+              /bin/bash --noprofile --norc -euc '
+                ip link set lo up
+                exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs \
+                  /usr/bin/python3 "$@"
+              ' bash "$GITHUB_WORKSPACE/.github/scripts/neriva_main_qa.py" \
+              --host-uid "$host_uid" --outside-netns "$outside_netns" \
+              --fixture "$fixture" --prior "$qa/prior-linux-amd64" --candidate "$artifact/neriva-linux-amd64" \
+              --prior-checkout "$prior" --candidate-checkout "$candidate" --summary "$artifact/SUMMARY.txt"; then
+            echo "BLOCKED/FAILED: isolated main rehearsal did not pass; no artifact upload"
+            exit 1
+          fi
+          sha256sum -c "$qa/before.sha"
+          test -s "$artifact/SUMMARY.txt"
+          (cd "$artifact" && sha256sum neriva-linux-amd64 > SHA256SUMS.txt)
+          echo "Exact ordinary main QA passed; artifact remains synthetic evidence, not production approval."
+      - name: Retain exact tested ELF and sanitized proof only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: neriva-ordinary-linux-main-c6d079f
+          path: |
+            ${{ runner.temp }}/neriva-ordinary-main-qa-artifact/neriva-linux-amd64
+            ${{ runner.temp }}/neriva-ordinary-main-qa-artifact/SHA256SUMS.txt
+            ${{ runner.temp }}/neriva-ordinary-main-qa-artifact/SUMMARY.txt
+          retention-days: 1
+          if-no-files-found: error
