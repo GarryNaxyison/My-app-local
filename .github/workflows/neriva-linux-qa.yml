@@ -1,0 +1,123 @@
+name: NERIVA isolated Linux QA
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/ai-tutor-rebuild-fix
+    paths:
+      - '.github/workflows/neriva-linux-qa.yml'
+      - 'linux_synthetic_qa_test.go'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neriva-isolated-linux-qa
+  cancel-in-progress: false
+
+jobs:
+  synthetic:
+    if: github.repository == 'GarryNaxyison/My-app-local' && github.ref == 'refs/heads/codex/ai-tutor-rebuild-fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOTOOLCHAIN: local
+      GOTELEMETRY: 'off'
+      CGO_ENABLED: '0'
+      NERIVA_RUN_TUTOR_EVAL: '0'
+    steps:
+      - name: Check out authorized source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Go toolchain
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version: '1.26.2'
+          cache: false
+          check-latest: false
+      - name: Verify source and acquire Go modules
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 1d5709d70f1cc634ebc5f1400a436969be957fd1 HEAD
+          git merge-base --is-ancestor c7828b563ddadc78cfb529e3e204e5337db66568 HEAD
+          go version
+          go mod download
+          go mod verify
+      - name: Run raw Unix socket exchange and cross-revision synthetic QA
+        run: |
+          set -euo pipefail
+          umask 077
+          qa="$(mktemp -d /tmp/neriva-linux-qa.XXXXXXXX)"
+          prior="$qa/prior"
+          fixture="$qa/fixture"
+          artifact="$RUNNER_TEMP/neriva-linux-qa-artifact"
+          mkdir "$fixture" "$artifact"
+          printf 'synthetic-only\n' > "$fixture/.neriva-synthetic-qa"
+          export NERIVA_LINUX_QA_DIR="$fixture"
+          cleanup() {
+            if [[ -d "$prior" ]]; then git worktree remove --force "$prior"; fi
+            rm -rf -- "$qa"
+          }
+          trap cleanup EXIT
+          python3 - "$qa" <<'PY'
+          import pathlib, socket, sys
+          path = pathlib.Path(sys.argv[1]) / "proof.sock"
+          with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+              listener.bind(str(path))
+              listener.listen(1)
+              with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                  client.connect(str(path))
+                  with listener.accept()[0] as peer:
+                      client.sendall(b"probe")
+                      assert peer.recv(5) == b"probe"
+                      peer.sendall(b"ok")
+                      assert client.recv(2) == b"ok"
+          path.unlink()
+          print("AF_UNIX pathname exchange PASS")
+          PY
+          # No production credentials, fixture-only providers, or app data are injected.
+          # After verified module download, disallow module/network fallback in Go.
+          export GOPROXY=off GOSUMDB=off
+          unset NERIVA_E2E_PORT_FILE NERIVA_E2E_CONTROL NERIVA_E2E_BROWSER_ORIGIN NERIVA_LINUX_QA_PHASE
+          go test -mod=readonly ./... -count=1
+          # A known committed predecessor, not a deployed binary or historic overlay.
+          git worktree add --detach "$prior" c7828b563ddadc78cfb529e3e204e5337db66568
+          cp linux_synthetic_qa_test.go "$prior/linux_synthetic_qa_test.go"
+          (cd "$prior" && go test -c -mod=readonly -trimpath -o "$qa/prior.test" .)
+          go test -c -mod=readonly -trimpath -o "$artifact/neriva-synthetic-qa.test" .
+          NERIVA_LINUX_QA_PHASE=seed "$qa/prior.test" -test.run '^TestLinuxSyntheticQA$' -test.v
+          NERIVA_LINUX_QA_PHASE=upgrade "$artifact/neriva-synthetic-qa.test" -test.run '^TestLinuxSyntheticQA$' -test.v
+          NERIVA_LINUX_QA_PHASE=rollback "$qa/prior.test" -test.run '^TestLinuxSyntheticQA$' -test.v
+          NERIVA_LINUX_QA_PHASE=restart "$artifact/neriva-synthetic-qa.test" -test.run '^TestLinuxSyntheticQA$' -test.v
+          (
+            cd "$artifact"
+            sha256sum neriva-synthetic-qa.test > SHA256SUMS.txt
+            {
+              printf 'Source revision: %s\n' "$GITHUB_SHA"
+              printf 'Prior revision: c7828b563ddadc78cfb529e3e204e5337db66568\n'
+              printf 'AF_UNIX exchange: PASS\nFull Go source suite: PASS\n'
+              printf 'Prior seed → candidate upgrade/write → prior rollback → candidate restart: PASS\n'
+              printf 'Exact executable: Go test fixture binary, NOT production main or deployable release.\n'
+              printf 'Verified real HTTP handler, SQLite opening/reopening, synthetic account isolation and owner authorization.\n'
+              printf 'Live providers, real user accounts, production process and prior historical overlay not tested.\n'
+            } > SUMMARY.txt
+          )
+      - name: Retain exact test-only executable and sanitized proof
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: neriva-synthetic-linux-qa-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/neriva-linux-qa-artifact/neriva-synthetic-qa.test
+            ${{ runner.temp }}/neriva-linux-qa-artifact/SHA256SUMS.txt
+            ${{ runner.temp }}/neriva-linux-qa-artifact/SUMMARY.txt
+          retention-days: 1
+          compression-level: 6
+          if-no-files-found: error
